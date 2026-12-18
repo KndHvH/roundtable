@@ -1,0 +1,24 @@
+namespace Mesa.Core;
+
+public record AudioSession(uint Pid, string Process, string? Path, string DeviceId, bool Active);
+public delegate void SamplesHandler(ReadOnlySpan<float> samples);
+
+/// <summary>The parts of Windows audio the mixer depends on.</summary>
+public interface IAudioSystem
+{
+    IReadOnlyList<OutputDevice> Outputs();
+    string? DefaultOutputId();
+    IReadOnlyList<AudioSession> Sessions();
+    /// <summary>Output chosen for a program, one entry per Windows role. Empty text means the default.</summary>
+    string[] GetRoutes(uint pid);
+    bool SetRoutes(uint pid, string[] routes);
+    string[] RoutesTo(string deviceId);
+    bool IsMuted(string deviceId);
+    void SetMuted(string deviceId, bool muted);
+    /// <summary>Oldest process with this name: its whole tree is captured. Zero when there is none.</summary>
+    uint RootOf(string process);
+    bool IsRunning(uint pid, string process);
+    IDisposable Capture(uint rootPid, SamplesHandler onSamples);
+    /// <summary>Plays the mixer and keeps reconnecting until disposed. Reports true while sound is flowing.</summary>
+    IDisposable Play(string deviceId, Audio.Mixer mixer, Action<bool> onConnected);
+}

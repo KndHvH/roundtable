@@ -136,7 +136,7 @@ sealed class MainWindow : Window
     Button KeyButton(HotkeyCommand c)
     {
         var b = Look.Button("", () => StartRecording(c.Id));
-        b.Padding = new(8, 6, 8, 6); b.Margin = new(0, 3, 6, 3); b.FontSize = 14;
+        b.Padding = new(2, 6, 2, 6); b.Margin = new(0, 3, 4, 3); b.FontSize = 14;
         System.Windows.Automation.AutomationProperties.SetName(b, $"Trocar atalho {c.Id}");
         return keyButtons[c.Id] = b;
     }
@@ -163,7 +163,7 @@ sealed class MainWindow : Window
         p.Children.Add(Look.Label("Uma tecla por canal, três comandos", 26, null, true));
         var note = Look.Label("Clique em um atalho e aperte a tecla nova. Esc cancela, Delete deixa sem atalho.", 16, Look.Soft); note.Margin = new(0, 6, 0, 14); p.Children.Add(note);
         var g = new Grid();
-        for (int c = 0; c < 4; c++) g.ColumnDefinitions.Add(new() { Width = c == 0 ? new(130) : new(1, GridUnitType.Star) });
+        for (int c = 0; c < 4; c++) g.ColumnDefinitions.Add(new() { Width = c == 0 ? new(100) : new(1, GridUnitType.Star) });
         void Put(UIElement u, int r, int c) { while (g.RowDefinitions.Count <= r) g.RowDefinitions.Add(new() { Height = GridLength.Auto }); Grid.SetRow(u, r); Grid.SetColumn(u, c); g.Children.Add(u); }
         string[] heads = ["", "Mudo", "Abaixar", "Aumentar"];
         for (int c = 1; c < 4; c++) Put(Look.Label(heads[c], 15, Look.Soft), 0, c);

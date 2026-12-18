@@ -21,8 +21,9 @@ sealed class TableView : FrameworkElement
     public TableView() { Rings = new(this) { IsHitTestVisible = false }; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; ToolTip = "Arraste um canal para perto de você para ouvir mais alto"; }
     public void Show(EngineView? v)
     {
+        bool first = view is null;
         view = v;
-        if (v is not null) for (int i = 0; i < 3; i++) if (dragging != i && Environment.TickCount64 > holdUntil) target[i] = v.Channels[i].Volume;
+        if (v is not null) for (int i = 0; i < 3; i++) if (dragging != i && Environment.TickCount64 > holdUntil) { target[i] = v.Channels[i].Volume; if (first) shown[i] = target[i]; }
         var look = v is null ? "" : $"{v.Status}{v.Master}{v.MasterMuted}{string.Join(',', v.Channels.Select(c => c.Muted))}";
         if (look != lastLook) { lastLook = look; InvalidateVisual(); }
     }

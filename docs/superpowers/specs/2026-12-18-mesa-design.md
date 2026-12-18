@@ -1,6 +1,6 @@
 # Mesa: design
 
-Status: aguardando aprovação.
+Status: aprovado em 18/12/2026. Maquete: `docs/mockups/mesa.html`.
 
 ## Por quê
 Separar jogo, conversa, mídia e microfone, com volume e efeitos em cada um, sem que um fone Bluetooth derrube o som do Windows. Uso pessoal, em um PC com Windows 11.
@@ -27,7 +27,7 @@ O Windows registrou pelo menos 6 travadas do motor de áudio entre 11 e 18/12/20
 - Pesasse como o que substitui.
 
 ## Identidade
-Nome, layout, cores, ícones, textos e presets próprios. Base: fundo creme, tinta azul-escura, terracota, oliva e ocre, com controles horizontais. Nenhum recurso visual, preset ou código de terceiros comerciais.
+Nome, layout, cores, ícones, textos e presets próprios. Uma mesa redonda com o usuário no centro: cada canal é uma peça, e quanto mais perto, mais alto. Feltro cor de vinho, peças laranja (Jogo), azul-gelo (Conversa), amarela (Mídia) e rosa (Microfone). Letra Bahnschrift, com Segoe UI de reserva. Nenhum recurso visual, preset ou código de terceiros comerciais.
 
 ## Abordagens
 1. **Captura por programa, sem driver (escolhida).** Os programas vão para uma saída muda; o Mesa captura cada um, processa e toca no fone. Grátis e sem driver. Custo: atraso extra, e é preciso uma segunda saída ativa.
@@ -37,8 +37,30 @@ Nome, layout, cores, ícones, textos e presets próprios. Base: fundo creme, tin
 ## Como funciona
 - **Motor** (processo sem janela, na bandeja): captura, efeitos, mistura, saída, roteamento e restauração.
 - **Janela** (WPF, processo separado): fala com o motor por named pipe. Fechar a janela libera a memória dela e o som continua.
-- **Vigia**: reinicia o motor se ele morrer. Após 3 falhas em 1 minuto, devolve as rotas e para.
+- **Vigia** (processo separado): se o motor sumir, restaura rotas e mudo na hora. Depois reinicia o motor se ele morrer. Após 3 falhas em 1 minuto, devolve as rotas e para.
 - Linguagem: C#/.NET 10.
+
+### Atalhos globais
+Ctrl + Alt + teclado numérico, todos editáveis. Cada coluna é um canal.
+
+| Tecla | Ação |
+|---|---|
+| 7 / 8 / 9 | aumentar Jogo / Conversa / Mídia |
+| 4 / 5 / 6 | mudo de Jogo / Conversa / Mídia |
+| 1 / 2 / 3 | diminuir Jogo / Conversa / Mídia |
+| 0 | mudo do microfone, no Windows inteiro |
+| . | redução de ruído |
+| + | trocar a saída |
+| - | mudo geral |
+
+Cada atalho mostra um aviso curto que não tira o foco do jogo. Se outra aplicação já usa a tecla, o Mesa avisa e sugere outra. Sem teclado numérico, sugere um conjunto alternativo.
+
+### Automático
+- Escolher o fone estéreo e a saída muda sem perguntar.
+- Sugerir o canal de cada programa (jogo, chamada, navegador ou player) e aprender quando o usuário muda.
+- Medir o ruído do ambiente para ajustar a redução.
+- Sem segunda saída ativa: modo simples, só volume e mudo, explicado na janela.
+- Nenhum nome de dispositivo, programa ou usuário fixo no código.
 
 ### Regras
 - Nunca abrir a saída Hands-Free do fone.
@@ -54,8 +76,9 @@ Nome, layout, cores, ícones, textos e presets próprios. Base: fundo creme, tin
 | Captura com a saída no mudo | funciona, mesmo nível |
 | Atraso do programa até a captura | ~65 ms, sem contar a saída |
 | Volume, mudo e restauração | funcionam com sinal de teste |
-| Programa já tocando ao ligar | precisa ser reaberto ou recarregado |
-| Reconexão do Bluetooth | **não comprovada** |
+| Programa já tocando ao ligar ou desligar | pode precisar ser reaberto ou recarregado |
+| Mesa fechado sem limpeza | deixou programas presos na saída muda; corrigido com o vigia, testado com encerramento forçado |
+| Reconexão do Bluetooth | funcionou uma vez no uso real (caiu 19:37, voltou 20:18) |
 | Jogo e atraso percebido | **não comprovado** |
 
 ## Metas de peso
@@ -67,11 +90,12 @@ Nome, layout, cores, ícones, textos e presets próprios. Base: fundo creme, tin
 Protótipo ligado e com janela: 3,8% e 167 MB.
 
 ## Ordem de construção
-1. Motor com 3 canais, restauração e reconexão.
-2. Janela, bandeja e escolha de canal.
-3. EQ, presets e balanço.
-4. Microfone: redução de ruído, gate, compressor e teste.
-5. Fase 2: clips.
+1. Motor com 3 canais, vigia, restauração e reconexão.
+2. Janela da mesa, bandeja, escolha de canal e automático.
+3. Atalhos globais, aviso na tela e troca de saída.
+4. EQ, presets e balanço.
+5. Microfone: redução de ruído, gate, compressor e teste.
+6. Fase 2: clips.
 
 ## Testes
 - Automáticos: efeitos, mistura, estado salvo e restauração após morte do processo.

@@ -16,7 +16,7 @@ static class SelfTest
         public string[] RoutesTo(string id) => a.RoutesTo(id);
         public bool IsMuted(string id) => a.IsMuted(id);
         public void SetMuted(string id, bool m) => log($"test: would set mute={m}");
-        public uint RootOf(string p) => a.RootOf(p);
+        public uint RootOf(uint p) => a.RootOf(p);
         public bool IsRunning(uint pid, string p) => a.IsRunning(pid, p);
         public IDisposable Capture(uint pid, SamplesHandler h) => a.Capture(pid, h);
         public IDisposable Play(string id, Mixer m, Action<bool> c) => a.Play(id, m, c);

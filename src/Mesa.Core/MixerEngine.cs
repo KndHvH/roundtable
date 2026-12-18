@@ -10,7 +10,7 @@ public record EngineSnapshot(EngineStatus Status, OutputDevice? Headphones, IRea
 /// <param name="beforeChanges">Runs before Windows is touched. The guard process starts here.</param>
 public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<string> log, Action beforeChanges)
 {
-    sealed class Captured { public required uint Root; public required MixerSource Source; public required IDisposable Capture; public HashSet<uint> Routed = []; }
+    sealed class Captured { public required uint Root; public required MixerSource Source; public required IDisposable Capture; public HashSet<uint> Routed = [], Family = []; }
     readonly MesaState state = store.Load();
     readonly Dictionary<string, Captured> captured = [];
     IDisposable? player;
@@ -137,15 +137,19 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
             return false;
         }
         if (!state.PreviousRoutes.ContainsKey(name)) { state.PreviousRoutes[name] = audio.GetRoutes(sessions[0].Pid); store.Save(state); }
-        if (captured.TryGetValue(name, out var c) && !audio.IsRunning(c.Root, name)) { Release(name); c = null; }
+        // The process making sound decides which tree to capture.
+        uint speaker = (sessions.Find(s => s.Active) ?? sessions[0]).Pid;
+        if (captured.TryGetValue(name, out var c) && (!audio.IsRunning(c.Root, name) || (!c.Family.Contains(speaker) && audio.RootOf(speaker) != c.Root))) { Release(name); c = null; }
         if (c is null)
         {
-            uint root = audio.RootOf(name);
+            uint root = audio.RootOf(speaker);
             if (root == 0) return true;
             var source = Mixer.AddSource(channel.Value);
             try { captured[name] = c = new() { Root = root, Source = source, Capture = audio.Capture(root, source.Write) }; }
             catch { Mixer.RemoveSource(source); throw; }
+            log($"{name}: capturing {root}");
         }
+        c.Family.Add(speaker);
         c.Source.Channel = channel.Value;
         foreach (var pid in sessions.Select(s => s.Pid).Distinct())
             if (!c.Routed.Contains(pid) && audio.SetRoutes(pid, audio.RoutesTo(state.SinkId!))) { c.Routed.Add(pid); log($"{name} {pid} to {channel}"); }

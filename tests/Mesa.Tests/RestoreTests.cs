@@ -18,9 +18,10 @@ sealed class FakeAudio : IAudioSystem
     public string[] RoutesTo(string id) => [id, id, id];
     public bool IsMuted(string id) => Muted[id];
     public void SetMuted(string id, bool m) { OnChange?.Invoke(); Muted[id] = m; }
-    public uint RootOf(string p) => Open.Find(s => s.Process == p)?.Pid ?? 0;
-    public bool IsRunning(uint pid, string p) => Open.Any(s => s.Pid == pid);
-    public IDisposable Capture(uint pid, SamplesHandler h) { Captures++; return new End(() => Captures--); }
+    public Dictionary<uint, uint> Roots = []; public List<uint> Captured = [];
+    public uint RootOf(uint pid) => Roots.GetValueOrDefault(pid, Open.Any(s => s.Pid == pid) ? pid : 0);
+    public bool IsRunning(uint pid, string p) => Open.Any(s => s.Pid == pid) || Roots.ContainsValue(pid);
+    public IDisposable Capture(uint pid, SamplesHandler h) { Captures++; Captured.Add(pid); return new End(() => Captures--); }
     public IDisposable Play(string id, Mixer m, Action<bool> c) { if (FailPlay) throw new InvalidOperationException("no device"); Plays++; Connected = c; c(true); return new End(() => Plays--); }
 }
 
@@ -99,6 +100,24 @@ public sealed class RestoreTests : IDisposable
     {
         var e = New(); e.Start(); e.Assign("firefox", null);
         Assert.Equal(["", "", ""], audio.GetRoutes(7)); Assert.Equal(0, audio.Captures); Assert.True(audio.Muted["m"]);
+    }
+
+    [Fact] public void Captures_the_main_process_of_the_one_making_sound()
+    {
+        audio.Open = [new(7, "firefox", null, "m", false), new(8, "firefox", null, "m", true)]; audio.Roots = new() { [7] = 70, [8] = 80 };
+        New().Start(); Assert.Equal([80u], audio.Captured);
+    }
+
+    [Fact] public void Follows_a_program_that_was_restarted()
+    {
+        var e = New(); e.Start(); audio.Open = [new(9, "firefox", null, "m", true)]; e.Refresh();
+        Assert.Equal([7u, 9u], audio.Captured); Assert.Equal(1, audio.Captures); Assert.Equal(["m", "m", "m"], audio.GetRoutes(9));
+    }
+
+    [Fact] public void New_helper_of_the_same_program_keeps_the_capture()
+    {
+        audio.Roots = new() { [7] = 70, [8] = 70 }; var e = New(); e.Start(); audio.Open.Add(new(8, "firefox", null, "m", true)); e.Refresh();
+        Assert.Equal([70u], audio.Captured);
     }
 
     [Fact] public void One_output_changes_nothing() { audio.Devices.RemoveAt(1); audio.OnChange = () => Assert.Fail("changed Windows"); var e = New(); e.Start(); Assert.Equal(EngineStatus.NeedsSecondOutput, e.Snapshot.Status); Assert.False(Store.Load().NeedsRestore); }

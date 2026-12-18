@@ -15,8 +15,8 @@ public interface IAudioSystem
     string[] RoutesTo(string deviceId);
     bool IsMuted(string deviceId);
     void SetMuted(string deviceId, bool muted);
-    /// <summary>Oldest process with this name: its whole tree is captured. Zero when there is none.</summary>
-    uint RootOf(string process);
+    /// <summary>Main process of the program that owns this one: its whole tree is captured. Zero when it is gone.</summary>
+    uint RootOf(uint pid);
     bool IsRunning(uint pid, string process);
     IDisposable Capture(uint rootPid, SamplesHandler onSamples);
     /// <summary>Plays the mixer and keeps reconnecting until disposed. Reports true while sound is flowing.</summary>

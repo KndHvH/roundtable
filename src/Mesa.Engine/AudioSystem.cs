@@ -61,8 +61,8 @@ sealed class AudioSystem(Action<string> log) : IAudioSystem
     public string[] RoutesTo(string deviceId) => [.. Enumerable.Repeat(AppRouter.Pack(deviceId), Roles)];
     public bool IsMuted(string id) => With(id, d => d.AudioEndpointVolume.Mute);
     public void SetMuted(string id, bool muted) => With(id, d => d.AudioEndpointVolume.Mute = muted);
-    public uint RootOf(string process) => ProcessInfo.OldestNamed(process);
-    public bool IsRunning(uint pid, string process) => Path.GetFileNameWithoutExtension(ProcessInfo.PathOf(pid)) == process;
+    public uint RootOf(uint pid) => ProcessFamily.Root(pid, ProcessInfo.All());
+    public bool IsRunning(uint pid, string process) => ProcessInfo.IsHidden(pid) || Path.GetFileNameWithoutExtension(ProcessInfo.PathOf(pid)) == process;
     public IDisposable Play(string id, Mixer mixer, Action<bool> onConnected) => new OutputPlayer(id, mixer, onConnected, log);
     public IDisposable Capture(uint pid, SamplesHandler onSamples) => new CaptureThread(pid, onSamples, log);
 

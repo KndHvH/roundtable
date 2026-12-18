@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Mesa.Core/Mesa.Core.csproj" />
+    <Project Path="src/Mesa.Engine/Mesa.Engine.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Mesa.Tests/Mesa.Tests.csproj" />

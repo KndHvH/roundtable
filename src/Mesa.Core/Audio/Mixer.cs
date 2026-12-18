@@ -1,0 +1,59 @@
+namespace Mesa.Core.Audio;
+
+public sealed class MixerSource(ChannelId channel)
+{
+    readonly RingBuffer buffer = new();
+    volatile bool live;
+    volatile int channel = (int)channel;
+    public ChannelId Channel { get => (ChannelId)channel; set => channel = (int)value; }
+
+    /// <summary>False while the program still plays straight to the headphones, so it is never heard twice.</summary>
+    public bool Live { get => live; set { if (value && !live) buffer.Clear(); live = value; } }
+    public void Write(ReadOnlySpan<float> samples) { if (live) buffer.Write(samples); }
+    internal bool AddTo(Span<float> output) => live && buffer.AddTo(output) > 0;
+}
+
+public sealed class Mixer
+{
+    readonly ChannelStrip[] strips = [new(), new(), new()];
+    readonly Lock gate = new();
+    volatile MixerSource[] sources = [];
+    volatile float master = 1;
+    volatile bool masterMuted;
+    float gain = 1;
+    float[] scratch = [];
+
+    public ChannelStrip this[ChannelId id] => strips[(int)id];
+    public float Master { get => master; set => master = Math.Clamp(value, 0, 1); }
+    public bool MasterMuted { get => masterMuted; set => masterMuted = value; }
+
+    public MixerSource AddSource(ChannelId channel)
+    {
+        var s = new MixerSource(channel);
+        lock (gate) sources = [.. sources, s];
+        return s;
+    }
+    public void RemoveSource(MixerSource source) { lock (gate) sources = [.. sources.Where(s => s != source)]; }
+
+    /// <summary>Fills the whole span. Called only from the playback thread.</summary>
+    public void Read(Span<float> output)
+    {
+        output.Clear();
+        if (scratch.Length < output.Length) scratch = new float[output.Length];
+        var block = scratch.AsSpan(0, output.Length);
+        var current = sources;
+        for (int c = 0; c < strips.Length; c++)
+        {
+            block.Clear();
+            bool any = false;
+            foreach (var s in current) if ((int)s.Channel == c) any |= s.AddTo(block);
+            if (any) strips[c].Process(block, output); else strips[c].Idle();
+        }
+        float target = masterMuted ? 0 : master * master;
+        for (int i = 0; i < output.Length; i++)
+        {
+            if ((i & 1) == 0) gain += (target - gain) * .002f;
+            output[i] = Math.Clamp(output[i] * gain, -1, 1);
+        }
+    }
+}

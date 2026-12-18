@@ -13,13 +13,14 @@ sealed class Desktop : Form
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(nint h, int id);
     const int WmHotkey = 0x312;
     const uint NoRepeat = 0x4000;
-    readonly List<HotkeyCommand> commands = [];
+    readonly Dictionary<int, HotkeyCommand> commands = [];
+    int nextId;
     readonly NotifyIcon tray;
     readonly Notice notice = new();
     readonly Action<HotkeyCommand> onHotkey;
     public string[] BusyKeys { get; private set; } = [];
 
-    public Desktop(Action<HotkeyCommand> onHotkey, Action open, Action toggle, Action quit)
+    public Desktop(IReadOnlyDictionary<Hotkey, HotkeyCommand> keys, Action<HotkeyCommand> onHotkey, Action open, Action toggle, Action quit)
     {
         this.onHotkey = onHotkey;
         ShowInTaskbar = false;
@@ -31,28 +32,36 @@ sealed class Desktop : Form
         tray.DoubleClick += (_, _) => open();
         _ = Handle;
         _ = notice.Handle;
+        Register(keys);
+    }
+
+    void Unregister() { foreach (int id in commands.Keys) UnregisterHotKey(Handle, id); commands.Clear(); }
+    void Register(IReadOnlyDictionary<Hotkey, HotkeyCommand> keys)
+    {
+        Unregister();
         var busy = new List<string>();
-        foreach (var (key, command) in Hotkeys.Default)
+        foreach (var (key, command) in keys)
         {
-            if (command.Action == HotkeyAction.ToggleNoise) continue; // arrives with the microphone stage
+            if (command.Action == HotkeyAction.ToggleNoise) continue; // arrives with the noise filter
             uint repeat = command.Action is HotkeyAction.Up or HotkeyAction.Down ? 0 : NoRepeat;
-            if (!RegisterHotKey(Handle, commands.Count, (uint)key.Modifiers | repeat, (uint)key.Key)) busy.Add(key.ToString());
-            commands.Add(command);
+            if (RegisterHotKey(Handle, ++nextId, (uint)key.Modifiers | repeat, (uint)key.Key)) commands[nextId] = command; else busy.Add(key.ToString());
         }
         BusyKeys = [.. busy];
     }
+    /// <summary>Replaces all shortcuts. No keys at all pauses them while the window records a new one.</summary>
+    public void SetKeys(IReadOnlyDictionary<Hotkey, HotkeyCommand> keys) => Invoke(() => Register(keys));
 
     protected override void SetVisibleCore(bool value) => base.SetVisibleCore(false);
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WmHotkey && m.WParam < commands.Count) onHotkey(commands[(int)m.WParam]);
+        if (m.Msg == WmHotkey && commands.TryGetValue((int)m.WParam, out var command)) onHotkey(command);
         base.WndProc(ref m);
     }
     public void Say(string text, Color color) { if (IsHandleCreated) BeginInvoke(() => notice.Say(text, color)); }
     public void End() => BeginInvoke(() =>
     {
         tray.Visible = false;
-        for (int i = 0; i < commands.Count; i++) UnregisterHotKey(Handle, i);
+        Unregister();
         Application.ExitThread();
     });
 

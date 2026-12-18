@@ -16,7 +16,11 @@ sealed class Host(string statePath)
     MixerEngine engine = null!;
     Desktop? desktop;
     (string? Name, float Volume, bool Muted) mic;
-    bool quit, dirty;
+    bool quit, dirty, keysPaused;
+    Hotkeys keys = new();
+    volatile Dictionary<string, string> keysShown = [];
+    volatile string keyNote = "";
+    PipeServer? pipe;
 
     public int Run()
     {
@@ -25,11 +29,13 @@ sealed class Host(string statePath)
         engine = new(new AudioSystem(log.Write), new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
         foreach (var (id, c) in engine.State.Channels) { var s = engine.Mixer[id]; s.Volume = c.Volume; s.Muted = c.Muted; s.Eq.SetGains(c.Gains); }
         engine.Mixer.Master = engine.State.Master;
+        keys = new(engine.State.Keys);
+        keysShown = keys.ToSaved();
         using var ready = new ManualResetEventSlim();
         var ui = new Thread(() =>
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-            try { desktop = new(k => queue.Add(() => Press(k)), OpenWindow, () => queue.Add(Toggle), () => queue.Add(() => quit = true)); }
+            try { desktop = new(keys.Map, k => queue.Add(() => Press(k)), OpenWindow, () => queue.Add(Toggle), () => queue.Add(() => quit = true)); }
             catch (Exception e) { log.Write("desktop: " + e); }
             ready.Set();
             if (desktop is not null) Application.Run();
@@ -39,7 +45,8 @@ sealed class Host(string statePath)
         ready.Wait();
         if (desktop?.BusyKeys.Length > 0) log.Write("shortcuts in use elsewhere: " + string.Join(", ", desktop.BusyKeys));
         Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => { using var done = new ManualResetEventSlim(); queue.Add(() => { engine.Stop(); quit = true; done.Set(); }); done.Wait(4000); };
-        new PipeServer(View, c => queue.Add(() => Handle(c)), log.Write).Start();
+        pipe = new(View, c => queue.Add(() => Handle(c)), () => queue.Add(() => PauseKeys(false)), log.Write);
+        pipe.Start();
         Do(() => engine.RestorePending());
         if (engine.State.On) Do(engine.Start);
         var sinceRefresh = Stopwatch.StartNew();
@@ -78,11 +85,50 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id)))],
-            m.Master, m.MasterMuted, mic.Name, mic.Volume, mic.Muted, desktop?.BusyKeys ?? []);
+            m.Master, m.MasterMuted, mic.Name, mic.Volume, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote);
     }
+
+    void PauseKeys(bool pause)
+    {
+        if (pause == keysPaused) return;
+        keysPaused = pause;
+        desktop?.SetKeys(pause ? new Dictionary<Hotkey, HotkeyCommand>() : keys.Map);
+    }
+
+    void Bind(string? target, string text)
+    {
+        PauseKeys(false);
+        if (HotkeyCommand.FromId(target) is not { } command) return;
+        var before = keys.ToSaved();
+        if (text == "") { keys.Remove(command); keyNote = ""; }
+        else
+        {
+            Hotkey key;
+            try { key = Hotkey.Parse(text); } catch (FormatException) { keyNote = "Use Ctrl, Alt ou Shift junto com outra tecla."; return; }
+            if (!keys.TryChange(command, key)) { keyNote = $"{key} já é usado por outro comando do Mesa."; return; }
+        }
+        desktop?.SetKeys(keys.Map);
+        if (text != "" && desktop?.BusyKeys.Contains(Hotkey.Parse(text).ToString()) == true)
+        {
+            keys = new(before);
+            desktop.SetKeys(keys.Map);
+            keyNote = $"{text} já é usado por outro programa.";
+            return;
+        }
+        if (text != "") keyNote = "Atalho trocado.";
+        StoreKeys(keys.ToSaved());
+    }
+    void StoreKeys(Dictionary<string, string> saved) { keysShown = keys.ToSaved(); engine.State.Keys = saved; engine.Save(); }
 
     void Handle(Command c)
     {
+        switch (c.Name)
+        {
+            case "rate": pipe?.SetRate(c.Value); return;
+            case "pausekeys": PauseKeys(c.Value > 0); return;
+            case "bind": Bind(c.Target, c.Text ?? ""); return;
+            case "resetkeys": keys = new(); desktop?.SetKeys(keys.Map); keyNote = "Atalhos originais de volta."; StoreKeys([]); return;
+        }
         dirty = true;
         switch (c.Name)
         {

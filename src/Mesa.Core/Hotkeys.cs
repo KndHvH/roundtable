@@ -2,7 +2,11 @@ namespace Mesa.Core;
 
 public enum HotkeyAction { Mute, Down, Up, NextOutput, ToggleNoise }
 public enum HotkeyTarget { None, Game, Chat, Media, Mic, Master }
-public record struct HotkeyCommand(HotkeyAction Action, HotkeyTarget Target);
+public record struct HotkeyCommand(HotkeyAction Action, HotkeyTarget Target)
+{
+    public string Id => $"{Action}.{Target}";
+    public static HotkeyCommand? FromId(string? id) => Hotkeys.Default.Values.Where(c => c.Id == id).Select(c => (HotkeyCommand?)c).FirstOrDefault();
+}
 
 /// <summary>Values match the Windows RegisterHotKey flags.</summary>
 [Flags] public enum KeyModifiers { None = 0, Alt = 1, Ctrl = 2, Shift = 4 }
@@ -11,7 +15,9 @@ public record struct HotkeyCommand(HotkeyAction Action, HotkeyTarget Target);
 public readonly record struct Hotkey(KeyModifiers Modifiers, int Key)
 {
     static readonly Dictionary<string, int> Named = new(StringComparer.OrdinalIgnoreCase)
-        { ["PageUp"] = 0x21, ["PageDown"] = 0x22, ["End"] = 0x23, ["Home"] = 0x24, ["Left"] = 0x25, ["Up"] = 0x26, ["Right"] = 0x27, ["Down"] = 0x28, ["Insert"] = 0x2D, ["Delete"] = 0x2E };
+        { ["PageUp"] = 0x21, ["PageDown"] = 0x22, ["End"] = 0x23, ["Home"] = 0x24, ["Left"] = 0x25, ["Up"] = 0x26, ["Right"] = 0x27, ["Down"] = 0x28, ["Insert"] = 0x2D, ["Delete"] = 0x2E,
+          ["Num0"] = 0x60, ["Num1"] = 0x61, ["Num2"] = 0x62, ["Num3"] = 0x63, ["Num4"] = 0x64, ["Num5"] = 0x65, ["Num6"] = 0x66, ["Num7"] = 0x67, ["Num8"] = 0x68, ["Num9"] = 0x69,
+          ["NumMultiply"] = 0x6A, ["NumAdd"] = 0x6B, ["NumSubtract"] = 0x6D, ["NumDivide"] = 0x6F };
 
     public static Hotkey Parse(string text)
     {
@@ -26,6 +32,8 @@ public readonly record struct Hotkey(KeyModifiers Modifiers, int Key)
             : throw new FormatException($"'{text}'");
         // Plain keys and Shift plus a letter are ordinary typing.
         if (modifiers == KeyModifiers.None || (modifiers == KeyModifiers.Shift && k.Length == 1)) throw new FormatException($"'{text}'");
+        // With Shift held, Windows turns the number pad into arrows, so the shortcut would never fire.
+        if (modifiers.HasFlag(KeyModifiers.Shift) && key is >= 0x60 and <= 0x69) throw new FormatException($"'{text}'");
         return new(modifiers, key);
     }
 
@@ -42,7 +50,21 @@ public readonly record struct Hotkey(KeyModifiers Modifiers, int Key)
 public sealed class Hotkeys
 {
     public static IReadOnlyDictionary<Hotkey, HotkeyCommand> Default { get; } = Build();
-    readonly Dictionary<Hotkey, HotkeyCommand> map = new(Default);
+    readonly Dictionary<Hotkey, HotkeyCommand> map;
+    public Hotkeys() => map = new(Default);
+
+    /// <summary>Applies saved keys over the defaults. Empty text means the command has no key.</summary>
+    public Hotkeys(IReadOnlyDictionary<string, string> saved)
+    {
+        map = Default.Where(p => !saved.ContainsKey(p.Value.Id)).ToDictionary(p => p.Key, p => p.Value);
+        foreach (var (id, text) in saved)
+            if (HotkeyCommand.FromId(id) is { } command && text != "")
+                try { map.TryAdd(Hotkey.Parse(text), command); } catch (FormatException) { }
+    }
+
+    /// <summary>Every command and its key, ready to save or show.</summary>
+    public Dictionary<string, string> ToSaved() => Default.Values.ToDictionary(c => c.Id, c => map.Where(p => p.Value == c).Select(p => p.Key.ToString()).FirstOrDefault(""));
+    public void Remove(HotkeyCommand command) { foreach (var k in map.Where(p => p.Value == command).Select(p => p.Key).ToList()) map.Remove(k); }
     public IReadOnlyDictionary<Hotkey, HotkeyCommand> Map => map;
 
     static Dictionary<Hotkey, HotkeyCommand> Build()
@@ -60,7 +82,7 @@ public sealed class Hotkeys
     public bool TryChange(HotkeyCommand command, Hotkey key)
     {
         if (map.TryGetValue(key, out var owner)) return owner == command;
-        foreach (var old in map.Where(p => p.Value == command).Select(p => p.Key).ToList()) map.Remove(old);
+        Remove(command);
         map[key] = command;
         return true;
     }

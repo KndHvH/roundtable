@@ -10,7 +10,7 @@ sealed class TableView : FrameworkElement
 {
     static readonly Point Centre = new(300, 300);
     readonly double[] angles = [205, 325, 90];
-    readonly float[] shown = new float[3];
+    readonly float[] shown = new float[3], target = new float[3], levels = new float[3];
     EngineView? view;
     int dragging = -1;
     double masterFrom, masterStart;
@@ -18,18 +18,55 @@ sealed class TableView : FrameworkElement
     public event Action? SelectionChanged;
     public event Action<Command>? Changed;
 
-    public TableView() { Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; ToolTip = "Arraste um canal para perto de você para ouvir mais alto"; }
+    public TableView() { Rings = new(this) { IsHitTestVisible = false }; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; ToolTip = "Arraste um canal para perto de você para ouvir mais alto"; }
     public void Show(EngineView? v)
     {
         view = v;
-        if (v is not null) for (int i = 0; i < 3; i++) if (dragging != i) shown[i] = v.Channels[i].Volume;
-        InvalidateVisual();
+        if (v is not null) for (int i = 0; i < 3; i++) if (dragging != i && Environment.TickCount64 > holdUntil) target[i] = v.Channels[i].Volume;
+        var look = v is null ? "" : $"{v.Status}{v.Master}{v.MasterMuted}{string.Join(',', v.Channels.Select(c => c.Muted))}";
+        if (look != lastLook) { lastLook = look; InvalidateVisual(); }
+    }
+    string lastLook = "-";
+    // Right after a change here, older news from the engine must not pull the channel back.
+    long holdUntil;
+
+    /// <summary>Moves volumes and rings one step closer to their targets. Returns false once everything is still.</summary>
+    public bool Animate(double seconds)
+    {
+        bool moved = false, rings = false;
+        bool playing = view?.Status == EngineStatus.Playing;
+        for (int i = 0; i < 3; i++)
+        {
+            float gap = target[i] - shown[i];
+            if (gap != 0) { shown[i] = Math.Abs(gap) < .002f ? target[i] : shown[i] + gap * (float)(1 - Math.Exp(-seconds / .05)); moved = true; }
+            float level = playing ? MathF.Sqrt(Math.Min(1, view!.Channels[i].Level)) : 0, rise = level - levels[i];
+            if (rise != 0) { levels[i] = Math.Abs(rise) < .004f ? level : levels[i] + rise * (float)(1 - Math.Exp(-seconds / (rise > 0 ? .025 : .09))); rings = true; }
+        }
+        if (moved) InvalidateVisual();
+        if (moved || rings) Rings.InvalidateVisual();
+        return moved || rings;
+    }
+
+    public RingLayer Rings { get; }
+    /// <summary>Only the rings change on most frames, so they are drawn apart from the text and shapes.</summary>
+    public sealed class RingLayer(TableView table) : FrameworkElement
+    {
+        static readonly Pen[] Pens = [.. Look.Channel.Select(b => { var p = new Pen(b, 2); p.Freeze(); return p; })];
+        public int Frames { get; private set; }
+        protected override void OnRender(DrawingContext d)
+        {
+            Frames++;
+            double k = table.Scale;
+            d.PushTransform(new MatrixTransform(k, 0, 0, k, (table.ActualWidth - 600 * k) / 2, (table.ActualHeight - 600 * k) / 2));
+            for (int i = 0; i < 3; i++) if (table.levels[i] > .01) { double r = 47 + table.levels[i] * 24; d.DrawEllipse(null, Pens[i], table.At(i), r, r); }
+            d.Pop();
+        }
     }
     Point At(int i) { double a = angles[i] * Math.PI / 180, r = TableGeometry.Radius(shown[i]); return Centre + new Vector(Math.Cos(a) * r, Math.Sin(a) * r); }
     double Scale => Math.Min(ActualWidth, ActualHeight) / 600;
     Point ToTable(Point p) => new((p.X - (ActualWidth - 600 * Scale) / 2) / Scale, (p.Y - (ActualHeight - 600 * Scale) / 2) / Scale);
     void Select(int i) { Selected = i; SelectionChanged?.Invoke(); InvalidateVisual(); }
-    void SetVolume(int i, double v) { shown[i] = (float)Math.Clamp(v, 0, 1); Changed?.Invoke(new("volume", (ChannelId)i, shown[i])); InvalidateVisual(); }
+    void SetVolume(int i, double v) { target[i] = shown[i] = (float)Math.Clamp(v, 0, 1); holdUntil = Environment.TickCount64 + 250; Changed?.Invoke(new("volume", (ChannelId)i, shown[i])); InvalidateVisual(); Rings.InvalidateVisual(); }
     void SetMaster(double v) => Changed?.Invoke(new("volume", null, (float)Math.Clamp(v, 0, 1)));
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -92,8 +129,6 @@ sealed class TableView : FrameworkElement
         {
             var p = At(i);
             bool muted = view?.Channels[i].Muted == true;
-            double level = playing ? Math.Sqrt(Math.Min(1, view!.Channels[i].Level)) : 0;
-            if (level > .01) d.DrawEllipse(null, new(Look.Channel[i], 2), p, 46 + level * 24, 46 + level * 24);
             bool focus = i == Selected && IsKeyboardFocused;
             d.DrawEllipse(muted ? Look.Room : Look.Channel[i], new(i == Selected ? Brushes.White : Look.Channel[i], focus ? 5 : 3), p, 46, 46);
             var ink = muted ? Look.Text : Look.Room;

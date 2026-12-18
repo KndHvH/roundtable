@@ -35,3 +35,24 @@ public class HotkeyTests
         Assert.Equal(17, map.Map.Count);
     }
 }
+
+public class HotkeySavingTests
+{
+    static readonly HotkeyCommand GameUp = new(HotkeyAction.Up, HotkeyTarget.Game);
+
+    [Fact] public void Changed_and_removed_keys_survive_a_restart()
+    {
+        var a = new Hotkeys();
+        Assert.True(a.TryChange(GameUp, Hotkey.Parse("Ctrl+Num8")));
+        a.Remove(new(HotkeyAction.Mute, HotkeyTarget.Chat));
+        var b = new Hotkeys(a.ToSaved());
+        Assert.Equal(GameUp, b.Map[Hotkey.Parse("Ctrl+Num8")]);
+        Assert.False(b.Map.ContainsKey(Hotkey.Parse("Ctrl+F8")));
+        Assert.False(b.Map.ContainsKey(Hotkey.Parse("Shift+F6")));
+        Assert.Equal(16, b.Map.Count);
+    }
+
+    [Fact] public void Nothing_saved_means_defaults() => Assert.Equal(17, new Hotkeys(new Dictionary<string, string>()).Map.Count);
+    [Fact] public void Damaged_entries_are_skipped() => Assert.Equal(16, new Hotkeys(new Dictionary<string, string> { [GameUp.Id] = "???", ["nope"] = "Ctrl+F1" }).Map.Count);
+    [Fact] public void Shift_with_number_pad_is_refused() => Assert.Throws<FormatException>(() => Hotkey.Parse("Shift+Num8"));
+}

@@ -16,6 +16,7 @@ public sealed class StateStore(string path)
                 s.PreviousRoutes ??= [];
                 s.Choices ??= [];
                 s.Channels ??= [];
+                s.Keys ??= [];
                 return s;
             }
         }

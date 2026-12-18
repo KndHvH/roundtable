@@ -22,11 +22,17 @@ sealed class MainWindow : Window
     readonly List<(Button Tab, UIElement Page)> tabs = [];
     EngineView? view;
     string programsKey = "", presetsKey = "";
-    bool updating;
+    readonly Dictionary<string, Button> keyButtons = [];
+    string? recording;
+    EngineView? last;
+    bool updating, animating;
+    TimeSpan lastFrame;
+    long lastStep = Environment.TickCount64;
+    public int RingFrames => table.Rings.Frames;
 
-    public MainWindow(Func<EngineView?> read, Action<Command> send)
+    public MainWindow(Func<EngineView?> read, Action<Command> send, bool forceFront = false)
     {
-        this.read = read; this.send = send;
+        this.read = read; this.send = send; ForceFront = forceFront;
         Title = "Mesa"; Width = 1180; Height = 780; MinWidth = 900; MinHeight = 660; Background = Look.Room; Foreground = Look.Text; FontFamily = Look.Font; FontSize = 16;
         power = Look.Button("Ligar", () => send(new(view?.On == true ? "stop" : "start")), Look.Text, Look.Room);
         output = Look.Button("", OpenOutputs);
@@ -35,7 +41,7 @@ sealed class MainWindow : Window
         outputs.PlacementTarget = output;
         mic.ValueChanged += (_, e) => { if (!updating) send(new("micvolume", null, (float)e.NewValue / 100)); };
         table.Changed += send;
-        table.SelectionChanged += Tick;
+        table.SelectionChanged += () => { picked = true; Tick(); };
         eq.Changed += g => { send(new("eq", (ChannelId)table.Selected, 0, null, g)); };
 
         var top = new DockPanel { Margin = new(30, 20, 30, 0) };
@@ -64,17 +70,75 @@ sealed class MainWindow : Window
         var middle = new Grid { Margin = new(30, 10, 30, 14) };
         middle.ColumnDefinitions.Add(new() { Width = new(1.15, GridUnitType.Star) }); middle.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         var scroll = new ScrollViewer { Content = side, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-        Grid.SetColumn(scroll, 1); middle.Children.Add(table); middle.Children.Add(scroll);
+        Grid.SetColumn(scroll, 1); middle.Children.Add(table); middle.Children.Add(table.Rings); middle.Children.Add(scroll);
         var root = new DockPanel { Background = Look.Room };
         DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(micBar, Dock.Bottom);
         root.Children.Add(top); root.Children.Add(micBar); root.Children.Add(middle);
         Content = root;
 
-        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(66) };
-        timer.Tick += (_, _) => { if (WindowState != WindowState.Minimized) Tick(); };
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { };
+        void Pace()
+        {
+            // In use: news 30 times a second, drawn at the monitor's rate. Background: 10. Minimized: nothing to draw.
+            bool front = IsActive || ForceFront, hidden = WindowState == WindowState.Minimized;
+            timer.Interval = TimeSpan.FromMilliseconds(hidden ? 1000 : front ? 33 : 100);
+            if (!front) { StopFrames(); StopRecording(); }
+            send(new("rate", null, hidden ? 1 : front ? 30 : 10));
+        }
+        timer.Tick += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized) return;
+            var before = last;
+            Tick();
+            if (before is null && last is not null) Pace();
+            if (IsActive || ForceFront) { if (!animating) { animating = true; lastFrame = default; CompositionTarget.Rendering += Frame; } }
+            else { long now = Environment.TickCount64; table.Animate((now - lastStep) / 1000.0); lastStep = now; }
+        };
+        Activated += (_, _) => Pace(); Deactivated += (_, _) => Pace(); StateChanged += (_, _) => Pace();
+        PreviewKeyDown += RecordKey;
+        Pace();
         timer.Start();
-        Closed += (_, _) => timer.Stop();
+        Closed += (_, _) => { timer.Stop(); StopFrames(); };
         Tick();
+    }
+
+    bool ForceFront { get; }
+    void StopFrames() { if (animating) { animating = false; CompositionTarget.Rendering -= Frame; lastStep = Environment.TickCount64; } }
+    void Frame(object? sender, EventArgs e)
+    {
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if (now == lastFrame) return;
+        double dt = lastFrame == default ? 1 / 60.0 : Math.Min(.1, (now - lastFrame).TotalSeconds);
+        lastFrame = now;
+        // Nothing left to move: stop until the next news, so a silent window costs almost nothing.
+        if (!table.Animate(dt)) StopFrames();
+    }
+
+    void StartRecording(string id) { StopRecording(); recording = id; keyButtons[id].Content = "Aperte a tecla"; send(new("pausekeys", null, 1)); }
+    void StopRecording() { if (recording is null) return; recording = null; send(new("pausekeys", null, 0)); ShowKeys(); }
+    void RecordKey(object sender, KeyEventArgs e)
+    {
+        if (recording is not { } id) return;
+        e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
+        var held = Keyboard.Modifiers;
+        if (key == Key.Escape) { StopRecording(); return; }
+        string text = key is Key.Back or Key.Delete && held == ModifierKeys.None ? "" : new Hotkey((KeyModifiers)((int)held & 7), KeyInterop.VirtualKeyFromKey(key)).ToString();
+        recording = null;
+        send(new("bind", Text: text, Target: id));
+    }
+    void ShowKeys()
+    {
+        foreach (var (id, b) in keyButtons)
+            if (id != recording) b.Content = view?.Keys.GetValueOrDefault(id) is { Length: > 0 } t ? t.Replace("+", " + ").Replace("Right", "→").Replace("Left", "←") : "Nenhum";
+    }
+    Button KeyButton(HotkeyCommand c)
+    {
+        var b = Look.Button("", () => StartRecording(c.Id));
+        b.Padding = new(8, 6, 8, 6); b.Margin = new(0, 3, 6, 3); b.FontSize = 14;
+        System.Windows.Automation.AutomationProperties.SetName(b, $"Trocar atalho {c.Id}");
+        return keyButtons[c.Id] = b;
     }
 
     public void OpenTab(int i) { for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Hidden; tabs[k].Tab.Foreground = k == i ? Look.Text : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
@@ -97,21 +161,23 @@ sealed class MainWindow : Window
     {
         var p = new StackPanel();
         p.Children.Add(Look.Label("Uma tecla por canal, três comandos", 26, null, true));
-        var note = Look.Label("Funcionam dentro do jogo e com o Mesa fechado na bandeja.", 16, Look.Soft); note.Margin = new(0, 6, 0, 14); p.Children.Add(note);
+        var note = Look.Label("Clique em um atalho e aperte a tecla nova. Esc cancela, Delete deixa sem atalho.", 16, Look.Soft); note.Margin = new(0, 6, 0, 14); p.Children.Add(note);
         var g = new Grid();
         for (int c = 0; c < 4; c++) g.ColumnDefinitions.Add(new() { Width = c == 0 ? new(130) : new(1, GridUnitType.Star) });
         void Put(UIElement u, int r, int c) { while (g.RowDefinitions.Count <= r) g.RowDefinitions.Add(new() { Height = GridLength.Auto }); Grid.SetRow(u, r); Grid.SetColumn(u, c); g.Children.Add(u); }
-        string[] heads = ["", "Mudo F6", "Abaixar F7", "Aumentar F8"];
+        string[] heads = ["", "Mudo", "Abaixar", "Aumentar"];
         for (int c = 1; c < 4; c++) Put(Look.Label(heads[c], 15, Look.Soft), 0, c);
         var rows = new[] { (HotkeyTarget.Game, "Jogo", Look.Channel[0]), (HotkeyTarget.Chat, "Conversa", Look.Channel[1]), (HotkeyTarget.Media, "Mídia", Look.Channel[2]), (HotkeyTarget.Mic, "Microfone", Look.Pink), (HotkeyTarget.Master, "Geral", Look.Text) };
         for (int r = 0; r < rows.Length; r++)
         {
             var n = Look.Label(rows[r].Item2, 17, rows[r].Item3, true); n.Margin = new(0, 8, 0, 8); Put(n, r + 1, 0);
             foreach (var a in new[] { HotkeyAction.Mute, HotkeyAction.Down, HotkeyAction.Up })
-                Put(Look.Label(Hotkeys.Default.First(k => k.Value == new HotkeyCommand(a, rows[r].Item1)).Key.ToString().Replace("+", " + "), 15), r + 1, 1 + (int)a);
+                Put(KeyButton(new(a, rows[r].Item1)), r + 1, 1 + (int)a);
         }
         p.Children.Add(g);
-        var o = Look.Label("Alt + seta para a direita troca a saída de som.", 16); o.Margin = new(0, 12, 0, 8); p.Children.Add(o); p.Children.Add(busy);
+        var o = Look.Label("Trocar a saída de som", 16); Put(o, 6, 0); Grid.SetColumnSpan(o, 2); Put(KeyButton(new(HotkeyAction.NextOutput, HotkeyTarget.None)), 6, 2);
+        var reset = Look.Button("Voltar aos atalhos originais", () => send(new("resetkeys"))); reset.HorizontalAlignment = HorizontalAlignment.Left; reset.Margin = new(0, 14, 0, 10);
+        p.Children.Add(reset); p.Children.Add(busy);
         return p;
     }
 
@@ -124,6 +190,7 @@ sealed class MainWindow : Window
         return p;
     }
 
+    bool picked = true;
     void OpenOutputs()
     {
         var list = new StackPanel();
@@ -135,7 +202,11 @@ sealed class MainWindow : Window
     void Tick()
     {
         view = read();
+        bool news = !ReferenceEquals(view, last);
+        last = view;
         table.Show(view);
+        if (!news && !picked) return;
+        picked = false;
         power.IsEnabled = output.IsEnabled = mic.IsEnabled = view is not null;
         if (view is not { } v) { status.Text = "Abrindo o motor de som…"; return; }
         status.Text = v.Status switch
@@ -157,7 +228,8 @@ sealed class MainWindow : Window
         micText.Text = v.Mic is null ? "Nenhum microfone" : $"Microfone {(v.MicMuted ? "no mudo" : $"{v.MicVolume * 100:F0}")}";
         micMute.Content = v.MicMuted ? "Ligar" : "Deixar mudo"; micMute.IsEnabled = v.Mic is not null;
         if (!mic.IsMouseCaptureWithin && !mic.IsKeyboardFocusWithin) { updating = true; mic.Value = v.MicVolume * 100; updating = false; }
-        busy.Text = v.BusyKeys.Length == 0 ? "" : "Já usados por outro programa: " + string.Join(", ", v.BusyKeys);
+        busy.Text = v.KeyNote != "" ? v.KeyNote : v.BusyKeys.Length == 0 ? "" : "Já usados por outro programa: " + string.Join(", ", v.BusyKeys);
+        ShowKeys();
 
         var key = s + string.Join("|", v.Programs);
         if (key != programsKey && !programs.Children.OfType<DockPanel>().Any(d => d.Children.OfType<ComboBox>().Any(c => c.IsDropDownOpen)))

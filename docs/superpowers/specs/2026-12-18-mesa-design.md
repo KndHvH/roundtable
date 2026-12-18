@@ -41,19 +41,19 @@ Nome, layout, cores, ícones, textos e presets próprios. Uma mesa redonda com o
 - Linguagem: C#/.NET 10.
 
 ### Atalhos globais
-Ctrl + Alt + teclado numérico, todos editáveis. Cada coluna é um canal.
+Uma tecla por canal e sempre os mesmos três comandos. Todos editáveis. Esta tabela substitui a da maquete.
 
-| Tecla | Ação |
-|---|---|
-| 7 / 8 / 9 | aumentar Jogo / Conversa / Mídia |
-| 4 / 5 / 6 | mudo de Jogo / Conversa / Mídia |
-| 1 / 2 / 3 | diminuir Jogo / Conversa / Mídia |
-| 0 | mudo do microfone, no Windows inteiro |
-| . | redução de ruído |
-| + | trocar a saída |
-| - | mudo geral |
+| | Mudo | Abaixar | Aumentar |
+|---|---|---|---|
+| Jogo | Ctrl + F6 | Ctrl + F7 | Ctrl + F8 |
+| Conversa | Shift + F6 | Shift + F7 | Shift + F8 |
+| Mídia | Alt + F6 | Alt + F7 | Alt + F8 |
+| Microfone | Ctrl + Shift + F6 | Ctrl + Shift + F7 | Ctrl + Shift + F8 |
+| Geral | Ctrl + Alt + F6 | Ctrl + Alt + F7 | Ctrl + Alt + F8 |
 
-Cada atalho mostra um aviso curto que não tira o foco do jogo. Se outra aplicação já usa a tecla, o Mesa avisa e sugere outra. Sem teclado numérico, sugere um conjunto alternativo.
+Alt + seta para a direita troca a saída. Ctrl + Shift + F9 liga a redução de ruído. Microfone: volume e mudo valem no Windows inteiro.
+
+Cada atalho mostra um aviso curto que não tira o foco do jogo. Se outra aplicação já usa a tecla, o Mesa avisa e sugere outra.
 
 ### Automático
 - Escolher o fone estéreo e a saída muda sem perguntar.

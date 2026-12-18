@@ -10,6 +10,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="..\..\third_party\deepfilternet\df.dll" Link="df.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\third_party\deepfilternet\DeepFilterNet3_onnx.tar.gz" Link="DeepFilterNet3_onnx.tar.gz" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <ProjectReference Include="..\Mesa.Core\Mesa.Core.csproj" />
   </ItemGroup>

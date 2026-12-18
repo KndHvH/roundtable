@@ -21,4 +21,4 @@ public sealed class MesaState
     [System.Text.Json.Serialization.JsonIgnore]
     public bool NeedsRestore => SinkId is not null || PreviousRoutes.Count > 0;
 }
-public record SavedChannel(float Volume, bool Muted, float[] Gains);
+public record SavedChannel(float Volume, bool Muted, float[] Gains, float Noise = 0);

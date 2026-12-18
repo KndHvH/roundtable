@@ -42,7 +42,7 @@ static class Program
     // Draws the window with made-up data, without touching the engine.
     static void Shot(string file, int tab)
     {
-        ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5]), new(ChannelId.Media, .38f, true, 0, new float[5])];
+        ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
         OutputDevice d = new("a", "Headphones (Exemplo)");
         var v = new EngineView(EngineStatus.Playing, true, d, [d], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false)], c, .8f, false, "Mic", .82f, false, [], new Hotkeys().ToSaved(), "");
         var app = new Application();

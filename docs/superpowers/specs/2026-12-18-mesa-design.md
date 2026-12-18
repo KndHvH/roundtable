@@ -34,6 +34,9 @@ Nome, layout, cores, ícones, textos e presets próprios. Uma mesa redonda com o
 2. **Cabo virtual (VB-CABLE).** Resolve também o microfone no Discord. Custo: driver de terceiros, e os pacotes extras podem ser pagos. Recusada pelo usuário.
 3. **Só volume por programa.** O mais simples e sem atraso, mas sem EQ nem efeitos.
 
+## Filtro de ruído
+DeepFilterNet3 (MIT ou Apache-2.0), compilado da fonte, em `third_party/deepfilternet`. Disponível em cada canal, com força ajustável. Medido: 9% de um núcleo por filtro e 30 ms de atraso, mais 10 ms do Mesa. Conversa usa um filtro em mono; Jogo e Mídia usam dois, para manter o estéreo. Deixa só vozes.
+
 ## Como funciona
 - **Motor** (processo sem janela, na bandeja): captura, efeitos, mistura, saída, roteamento e restauração.
 - **Janela** (WPF, processo separado): fala com o motor por named pipe. Fechar a janela libera a memória dela e o som continua.
@@ -51,7 +54,7 @@ Uma tecla por canal e sempre os mesmos três comandos. Todos editáveis. Esta ta
 | Microfone | Ctrl + Shift + F6 | Ctrl + Shift + F7 | Ctrl + Shift + F8 |
 | Geral | Ctrl + Alt + F6 | Ctrl + Alt + F7 | Ctrl + Alt + F8 |
 
-Alt + seta para a direita troca a saída. Ctrl + Shift + F9 liga a redução de ruído. Microfone: volume e mudo valem no Windows inteiro.
+Alt + seta para a direita troca a saída. Ctrl, Shift ou Alt + F9 liga o filtro de ruído de Jogo, Conversa ou Mídia. Microfone: volume e mudo valem no Windows inteiro.
 
 Cada atalho mostra um aviso curto que não tira o foco do jogo. Se outra aplicação já usa a tecla, o Mesa avisa e sugere outra.
 
@@ -103,4 +106,4 @@ Protótipo ligado e com janela: 3,8% e 167 MB.
 - Com o usuário: queda do fone, jogo e chamada no Discord.
 
 ## A cargo de quem constrói
-Biblioteca de redução de ruído (licença livre), formato dos presets e detalhes do protocolo entre janela e motor.
+Formato dos presets e detalhes do protocolo entre janela e motor.

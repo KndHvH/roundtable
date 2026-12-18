@@ -10,6 +10,7 @@ var main = new Thread(() => code = args switch
     [] => new Host(state).Run(),
     ["--restore"] => Guard.Restore(state),
 #if DEBUG
+    ["--noisetest", var report] => NoiseTest.Run(report),
     ["--selftest", var process, var path, var seconds] => SelfTest.Run(process, path, int.Parse(seconds)),
 #endif
     _ => 2,

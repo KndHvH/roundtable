@@ -27,7 +27,7 @@ sealed class Host(string statePath)
         using var one = new Mutex(true, @"Local\MesaEngine", out bool first);
         if (!first) return 3;
         engine = new(new AudioSystem(log.Write), new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
-        foreach (var (id, c) in engine.State.Channels) { var s = engine.Mixer[id]; s.Volume = c.Volume; s.Muted = c.Muted; s.Eq.SetGains(c.Gains); }
+        foreach (var (id, c) in engine.State.Channels) { var s = engine.Mixer[id]; s.Volume = c.Volume; s.Muted = c.Muted; s.Eq.SetGains(c.Gains); SetNoise(id, c.Noise); }
         engine.Mixer.Master = engine.State.Master;
         keys = new(engine.State.Keys);
         keysShown = keys.ToSaved();
@@ -67,13 +67,29 @@ sealed class Host(string statePath)
         return 0;
     }
 
+    // Zero means off. The last strength is kept so a shortcut can bring it back.
+    readonly ConcurrentDictionary<ChannelId, float> noise = [], lastNoise = [];
+    readonly ConcurrentDictionary<ChannelId, bool> noiseFailed = [];
+    void SetNoise(ChannelId id, float strength)
+    {
+        var strip = engine.Mixer[id];
+        strength = Math.Clamp(strength, 0, 1);
+        if (strength > 0 && strip.Noise is null)
+            try { var stage = DeepFilter.Create(id == ChannelId.Chat); stage.SetStrength(strength); strip.Noise = stage; noiseFailed[id] = false; }
+            catch (Exception e) { log.Write("noise filter: " + e.Message); noiseFailed[id] = true; strength = 0; }
+        else if (strength > 0) strip.Noise!.SetStrength(strength);
+        else if (strip.Noise is { } old) { strip.Noise = null; old.Dispose(); }
+        noise[id] = strength;
+        if (strength > 0) lastNoise[id] = strength;
+    }
+
     void Do(Action a) { try { a(); } catch (Exception e) { log.Write("error: " + e); } }
     void Poll() { engine.Refresh(); mic = Microphone.Read(); }
     void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Mesa ligado" : "Mesa desligado", Plum); }
 
     void SaveLevels()
     {
-        foreach (var id in Enum.GetValues<ChannelId>()) engine.State.Channels[id] = new(engine.Mixer[id].Volume, engine.Mixer[id].Muted, GainsOf(id));
+        foreach (var id in Enum.GetValues<ChannelId>()) engine.State.Channels[id] = new(engine.Mixer[id].Volume, engine.Mixer[id].Muted, GainsOf(id), noise.GetValueOrDefault(id));
         engine.State.Master = engine.Mixer.Master;
         engine.Save();
     }
@@ -84,7 +100,7 @@ sealed class Host(string statePath)
     {
         var s = engine.Snapshot;
         var m = engine.Mixer;
-        return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id)))],
+        return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
             m.Master, m.MasterMuted, mic.Name, mic.Volume, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote);
     }
 
@@ -141,6 +157,7 @@ sealed class Host(string statePath)
             case "assign" when c.Text is { } program: engine.Assign(program, c.Channel); break;
             case "output" when c.Text is { } id: engine.UseOutput(id); break;
             case "eq" when c.Channel is { } id && c.Gains is { Length: 5 } g: engine.Mixer[id].Eq.SetGains(g); gains[id] = g; break;
+            case "noise" when c.Channel is { } id: SetNoise(id, c.Value); break;
             case "micvolume": Microphone.SetVolume(c.Value); mic = Microphone.Read(); break;
             case "micmute": Microphone.SetMuted(c.Value > 0); mic = Microphone.Read(); break;
         }
@@ -178,6 +195,12 @@ sealed class Host(string statePath)
         {
             int i = k.Target - HotkeyTarget.Game;
             var s = engine.Mixer[(ChannelId)i];
+            if (k.Action == HotkeyAction.ToggleNoise)
+            {
+                SetNoise((ChannelId)i, s.Noise is null ? lastNoise.GetValueOrDefault((ChannelId)i, .8f) : 0);
+                desktop?.Say(noiseFailed.GetValueOrDefault((ChannelId)i) ? "O filtro de ruído não abriu" : s.Noise is null ? $"{Names[i]} sem filtro de ruído" : $"Tirando ruído de {Names[i]}", Colors[i]);
+                return;
+            }
             if (k.Action == HotkeyAction.Mute) s.Muted = !s.Muted; else s.Volume += step;
             desktop?.Say(s.Muted ? $"{Names[i]} no mudo" : $"{Names[i]} {s.Volume * 100:F0}", Colors[i]);
         }

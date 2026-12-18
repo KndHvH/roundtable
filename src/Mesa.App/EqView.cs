@@ -10,14 +10,15 @@ sealed class EqView : FrameworkElement
     int drag = -1, at;
     Brush color = Look.Text;
     public event Action<float[]>? Changed;
-    public EqView() { Height = 170; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.SizeNS; }
+    public EqView() { Height = 150; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.SizeNS; }
     public void Show(float[] g, Brush c) { if (drag >= 0 || (color == c && gains.SequenceEqual(g))) return; gains = [.. g]; color = c; InvalidateVisual(); }
     double X(int i) => ActualWidth * (i + .5) / 5;
-    static double Y(float g) => 85 - g * 6;
+    const double Mid = 75, PerDb = 5;
+    static double Y(float g) => Mid - g * PerDb;
     void Set(int i, double g) { at = i; gains[i] = (float)Math.Clamp(Math.Round(g), -12, 12); InvalidateVisual(); Changed?.Invoke([.. gains]); }
     int Band(double x) => Math.Clamp((int)(x / ActualWidth * 5), 0, 4);
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Focus(); var p = e.GetPosition(this); drag = Band(p.X); CaptureMouse(); Set(drag, (85 - p.Y) / 6); }
-    protected override void OnMouseMove(MouseEventArgs e) { if (drag >= 0) Set(drag, (85 - e.GetPosition(this).Y) / 6); }
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Focus(); var p = e.GetPosition(this); drag = Band(p.X); CaptureMouse(); Set(drag, (Mid - p.Y) / PerDb); }
+    protected override void OnMouseMove(MouseEventArgs e) { if (drag >= 0) Set(drag, (Mid - e.GetPosition(this).Y) / PerDb); }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) => ReleaseMouseCapture();
     protected override void OnLostMouseCapture(MouseEventArgs e) => drag = -1;
     protected override void OnKeyDown(KeyEventArgs e)
@@ -31,7 +32,7 @@ sealed class EqView : FrameworkElement
     protected override void OnRender(DrawingContext d)
     {
         d.DrawRectangle(Brushes.Transparent, null, new(RenderSize));
-        d.DrawLine(new(Look.Edge, 1), new(0, 85), new(ActualWidth, 85));
+        d.DrawLine(new(Look.Edge, 1), new(0, Mid), new(ActualWidth, Mid));
         var g = new StreamGeometry();
         using (var c = g.Open())
         {

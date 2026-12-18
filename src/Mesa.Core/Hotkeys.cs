@@ -74,7 +74,8 @@ public sealed class Hotkeys
             foreach (var (action, key) in new[] { (HotkeyAction.Mute, "F6"), (HotkeyAction.Down, "F7"), (HotkeyAction.Up, "F8") })
                 m[Hotkey.Parse($"{modifiers}+{key}")] = new(action, target);
         m[Hotkey.Parse("Alt+Right")] = new(HotkeyAction.NextOutput, HotkeyTarget.None);
-        m[Hotkey.Parse("Ctrl+Shift+F9")] = new(HotkeyAction.ToggleNoise, HotkeyTarget.Mic);
+        foreach (var (target, modifier) in new[] { (HotkeyTarget.Game, "Ctrl"), (HotkeyTarget.Chat, "Shift"), (HotkeyTarget.Media, "Alt") })
+            m[Hotkey.Parse(modifier + "+F9")] = new(HotkeyAction.ToggleNoise, target);
         return m;
     }
 

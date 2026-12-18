@@ -42,7 +42,6 @@ sealed class Desktop : Form
         var busy = new List<string>();
         foreach (var (key, command) in keys)
         {
-            if (command.Action == HotkeyAction.ToggleNoise) continue; // arrives with the noise filter
             uint repeat = command.Action is HotkeyAction.Up or HotkeyAction.Down ? 0 : NoRepeat;
             if (RegisterHotKey(Handle, ++nextId, (uint)key.Modifiers | repeat, (uint)key.Key)) commands[nextId] = command; else busy.Add(key.ToString());
         }

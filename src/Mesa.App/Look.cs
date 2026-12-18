@@ -19,6 +19,14 @@ static class Look
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="White"/></Trigger></ControlTemplate.Triggers>
         </ControlTemplate>
         """);
+    public static readonly Style ThinScroll = (Style)XamlReader.Parse("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ScrollBar">
+          <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/>
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" IsDirectionReversed="True">
+            <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#7d3a6e" CornerRadius="3" Margin="2,0,0,0"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+          </Track></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        """);
     public static TextBlock Label(string t, double size = 16, Brush? color = null, bool bold = false) => new() { Text = t, FontSize = size, Foreground = color ?? Text, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     public static Button Button(string t, Action click, Brush? back = null, Brush? fore = null)
     {

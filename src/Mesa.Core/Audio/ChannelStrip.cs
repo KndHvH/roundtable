@@ -10,10 +10,13 @@ public sealed class ChannelStrip
     public bool Muted { get => muted; set => muted = value; }
     public float Level => level;
     public ParametricEq Eq { get; } = new();
+    volatile NoiseStage? noise;
+    public NoiseStage? Noise { get => noise; set => noise = value; }
 
-    /// <summary>Applies EQ and volume to <paramref name="input"/> in place, then adds it to <paramref name="output"/>.</summary>
+    /// <summary>Applies noise removal, EQ and volume to <paramref name="input"/> in place, then adds it to <paramref name="output"/>.</summary>
     public void Process(Span<float> input, Span<float> output)
     {
+        noise?.Process(input);
         Eq.Process(input);
         float target = muted ? 0 : volume * volume, peak = 0;
         for (int i = 0; i < input.Length; i++)

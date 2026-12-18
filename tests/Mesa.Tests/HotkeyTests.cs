@@ -10,14 +10,14 @@ public class HotkeyTests
     [InlineData("Ctrl+Shift+F6", HotkeyAction.Mute, HotkeyTarget.Mic)]
     [InlineData("Ctrl+Alt+F8", HotkeyAction.Up, HotkeyTarget.Master)]
     [InlineData("Alt+Right", HotkeyAction.NextOutput, HotkeyTarget.None)]
-    [InlineData("Ctrl+Shift+F9", HotkeyAction.ToggleNoise, HotkeyTarget.Mic)]
+    [InlineData("Shift+F9", HotkeyAction.ToggleNoise, HotkeyTarget.Chat)]
     public void Default_keys(string text, HotkeyAction action, HotkeyTarget target) =>
         Assert.Equal(new HotkeyCommand(action, target), Hotkeys.Default[Hotkey.Parse(text)]);
 
     [Fact] public void Defaults_cover_every_command_once()
     {
-        Assert.Equal(17, Hotkeys.Default.Count);
-        Assert.Equal(17, Hotkeys.Default.Values.Distinct().Count());
+        Assert.Equal(19, Hotkeys.Default.Count);
+        Assert.Equal(19, Hotkeys.Default.Values.Distinct().Count());
     }
 
     [Fact] public void Text_round_trips() { foreach (var k in Hotkeys.Default.Keys) Assert.Equal(k, Hotkey.Parse(k.ToString())); }
@@ -32,7 +32,7 @@ public class HotkeyTests
         Assert.True(map.TryChange(new(HotkeyAction.Up, HotkeyTarget.Game), Hotkey.Parse("Ctrl+F10")));
         Assert.Equal(new HotkeyCommand(HotkeyAction.Up, HotkeyTarget.Game), map.Map[Hotkey.Parse("Ctrl+F10")]);
         Assert.False(map.Map.ContainsKey(Hotkey.Parse("Ctrl+F8")));
-        Assert.Equal(17, map.Map.Count);
+        Assert.Equal(19, map.Map.Count);
     }
 }
 
@@ -49,10 +49,10 @@ public class HotkeySavingTests
         Assert.Equal(GameUp, b.Map[Hotkey.Parse("Ctrl+Num8")]);
         Assert.False(b.Map.ContainsKey(Hotkey.Parse("Ctrl+F8")));
         Assert.False(b.Map.ContainsKey(Hotkey.Parse("Shift+F6")));
-        Assert.Equal(16, b.Map.Count);
+        Assert.Equal(18, b.Map.Count);
     }
 
-    [Fact] public void Nothing_saved_means_defaults() => Assert.Equal(17, new Hotkeys(new Dictionary<string, string>()).Map.Count);
-    [Fact] public void Damaged_entries_are_skipped() => Assert.Equal(16, new Hotkeys(new Dictionary<string, string> { [GameUp.Id] = "???", ["nope"] = "Ctrl+F1" }).Map.Count);
+    [Fact] public void Nothing_saved_means_defaults() => Assert.Equal(19, new Hotkeys(new Dictionary<string, string>()).Map.Count);
+    [Fact] public void Damaged_entries_are_skipped() => Assert.Equal(18, new Hotkeys(new Dictionary<string, string> { [GameUp.Id] = "???", ["nope"] = "Ctrl+F1" }).Map.Count);
     [Fact] public void Shift_with_number_pad_is_refused() => Assert.Throws<FormatException>(() => Hotkey.Parse("Shift+Num8"));
 }

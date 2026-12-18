@@ -21,6 +21,8 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     public Mixer Mixer { get; } = new();
     public bool IsOn { get; private set; }
     public bool NeedsRestore => state.NeedsRestore;
+    public MesaState State => state;
+    public void Save() => store.Save(state);
     public EngineSnapshot Snapshot { get; private set; } = new(EngineStatus.Off, null, [], []);
 
     public void Start()

@@ -7,6 +7,7 @@ int code = 0;
 var main = new Thread(() => code = args switch
 {
     ["--guard", var pid, var path] => Guard.WaitThenRestore(int.Parse(pid), path),
+    [] => new Host(state).Run(),
     ["--restore"] => Guard.Restore(state),
 #if DEBUG
     ["--selftest", var process, var path, var seconds] => SelfTest.Run(process, path, int.Parse(seconds)),

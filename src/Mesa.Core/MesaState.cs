@@ -11,6 +11,12 @@ public sealed class MesaState
     /// <summary>A null channel means the user asked to leave that program alone.</summary>
     public Dictionary<string, ChannelId?> Choices { get; set; } = [];
 
+    /// <summary>Whether the mixer was on when last used, so it can come back by itself.</summary>
+    public bool On { get; set; }
+    public float Master { get; set; } = 1;
+    public Dictionary<ChannelId, SavedChannel> Channels { get; set; } = [];
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool NeedsRestore => SinkId is not null || PreviousRoutes.Count > 0;
 }
+public record SavedChannel(float Volume, bool Muted, float[] Gains);

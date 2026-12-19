@@ -160,6 +160,7 @@ static class Program
         OutputDevice d = new("a", "Headphones (Example)"), other = new("b", "Monitor (Example)");
         var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", false, [d, other, new("c", "Wired headphones (Example)")], true, null, new() { ["ExampleGame"] = .3f, ["Discord"] = .1f, ["firefox"] = 0 }, new([new("x", "Desk microphone (Example)"), new("y", "Webcam (Example)")], ["y"], "y"));
         if (tab == 3) { Updater.Found = new(new(1, 1), "", "", 0); Updater.Note = "Downloading: 42%"; }
+        if (tab == 1) v = v with { Programs = [.. v.Programs.Where(p => p.Channel is not null)] }; // nothing off the table
         var app = new Application();
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         w.OpenTab(tab);

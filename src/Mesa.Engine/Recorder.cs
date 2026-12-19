@@ -9,7 +9,11 @@ namespace Mesa.Engine;
 /// <summary>Keeps the last minutes of the game's screen and of each channel on disk, and turns them into a clip on request.</summary>
 sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisposable
 {
-    public const int Seconds = 180;
+    /// <summary>What a clip holds from before and from after the key press.</summary>
+    public const int Seconds = 180, After = 15;
+    // Room for the clip plus the time it takes to put it together.
+    const int Kept = Seconds + After + 45;
+    const int Mic = 3;
     // The graphics card's own encoder does the work. The last entry is the one Windows offers for any card.
     static readonly string[][] Encoders =
     [
@@ -23,10 +27,14 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
     Process? video;
     string folder = "", game = "";
     double zero;
+    readonly ManualResetEventSlim cut = new();
+    Thread? saver;
+    MicCapture? mic;
     int encoder, saving, absent;
     long startedAt;
 
     public bool Recording => video is { HasExited: false };
+    public bool Saving => Volatile.Read(ref saving) != 0;
     static double Unix => (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
     double Now => Unix - zero;
 
@@ -42,6 +50,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         {
             // Games often close and reopen their sound while loading.
             if (video is not null && ++absent > 15) Stop();
+            else if (video is null && tracks is not null) Clean();
             return;
         }
         absent = 0;
@@ -53,7 +62,14 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
             Stop();
             if (early) encoder++;
         }
-        if (video is null && encoder < Encoders.Length && Ffmpeg.Path is not null) Start(g.Pid, g.Name);
+        // A clip that is still being put together needs the old files.
+        if (video is null && !Saving && encoder < Encoders.Length && Ffmpeg.Path is not null) Start(g.Pid, g.Name);
+        if (video is not null) (mic ??= new(WriteMic, log)).Follow();
+    }
+
+    void WriteMic(ReadOnlySpan<float> samples)
+    {
+        if (tracks is { } t) t[Mic].Write(this, (long)(Now * ReplayTrack.Rate), samples);
     }
 
     void Start(uint pid, string name)
@@ -67,9 +83,9 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         // Picture times are shifted to the clock the sound uses.
         string picture = $"ddagrab=output_idx={screen}:framerate=60,setpts='PTS+if(eq(N\\,0)\\,st(0\\,time(0)-{zero.ToString("F0", CultureInfo.InvariantCulture)})\\,ld(0))/TB',fps=60";
         string[] e = Encoders[encoder];
-        lock (gate) tracks = [.. Enumerable.Range(0, 3).Select(i => new ReplayTrack(new FileStream(Path.Combine(folder, i + ".pcm"), FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1), Seconds + 15))];
+        lock (gate) tracks = [.. Enumerable.Range(0, 4).Select(i => new ReplayTrack(new FileStream(Path.Combine(folder, i + ".pcm"), FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1), Kept))];
         video = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-init_hw_device", "d3d11va", "-filter_complex", picture, "-c:v", .. e, "-b:v", "20M", "-g", "60", "-bf", "0",
-            "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "segment", "-segment_time", "2", "-segment_wrap", "100", "-segment_format", "mpegts", Path.Combine(folder, "v%03d.ts")]);
+            "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "segment", "-segment_time", "2", "-segment_wrap", (Kept / 2).ToString(), "-segment_format", "mpegts", Path.Combine(folder, "v%03d.ts")]);
         ChildProcesses.Add(video);
         startedAt = Environment.TickCount64;
         log($"recording {name} on screen {screen} with {e[0]}");
@@ -77,6 +93,9 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
 
     public void Stop()
     {
+        cut.Set(); // a clip waiting for its last seconds takes what there is
+        mic?.Dispose();
+        mic = null;
         if (video is { } v)
         {
             try { if (!v.HasExited) { v.Kill(); v.WaitForExit(2000); } } catch (InvalidOperationException) { }
@@ -85,14 +104,21 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
             log("recording stopped");
         }
         // A clip being saved still reads these files; they are cleaned at the next start.
-        if (Volatile.Read(ref saving) == 0) Clean();
+        Clean();
+    }
+    /// <summary>Stops, and waits for a clip that is being saved.</summary>
+    public void Finish() { Stop(); saver?.Join(20000); Stop(); }
+    /// <summary>Removes clips that a crash or a power cut left half written.</summary>
+    public void CleanUnfinished()
+    {
+        if (Directory.Exists(Ffmpeg.Folder)) foreach (var f in Directory.GetFiles(Ffmpeg.Folder, "*.mp4.part")) File.Delete(f);
     }
     /// <summary>Lets every encoder be tried again.</summary>
     public void Retry() => encoder = 0;
 
     void Clean()
     {
-        if (Volatile.Read(ref saving) != 0) return;
+        if (Saving) return;
         ReplayTrack[]? old;
         lock (gate) { old = tracks; tracks = null; }
         foreach (var t in old ?? []) t.Dispose();
@@ -102,22 +128,29 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 8) { log("replay folder: " + e.Message); return; } Thread.Sleep(150); }
     }
 
-    /// <summary>Saves in the background. Answers the file, or null with the reason.</summary>
-    public void Save(Action<string?, string> done)
+    /// <summary>Waits for the seconds after the key press and saves, all in the background. Answers the file, or null with the reason.</summary>
+    /// <returns>Whether a clip is on its way.</returns>
+    public bool Save(Action<string?, string> done)
     {
-        if (!Recording || tracks is not { } t) { done(null, "Nothing is recording. Open a game in the Game area."); return; }
-        if (Interlocked.Exchange(ref saving, 1) != 0) { done(null, "Still saving the previous clip"); return; }
-        double now = Now;
+        if (!Recording || tracks is not { } t) { done(null, "Nothing is recording. Open a game in the Game area."); return false; }
+        if (Interlocked.Exchange(ref saving, 1) != 0) { done(null, "Still saving the previous clip"); return false; }
+        double end = Now + After;
+        cut.Reset();
         string from = folder, name = game;
-        new Thread(() =>
+        saver = new(() =>
         {
+            // A little longer, so that the last pictures are on disk.
+            cut.Wait(After * 1000 + 300);
+            double now = Math.Min(end, Now);
             string? file = null;
             string why = "";
             try { file = Build(from, name, now, t); }
             catch (Exception e) { log("clip failed: " + e); why = "Could not save the clip"; }
             finally { Volatile.Write(ref saving, 0); }
             done(file, why);
-        }) { IsBackground = true, Name = "clip", Priority = ThreadPriority.BelowNormal }.Start();
+        }) { IsBackground = true, Name = "clip", Priority = ThreadPriority.BelowNormal };
+        saver.Start();
+        return true;
     }
 
     string Build(string from, string name, double now, ReplayTrack[] sound)
@@ -128,7 +161,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         foreach (var path in Directory.GetFiles(from, "v*.ts"))
             using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 if (TsClock.Start(head.AsSpan(0, f.ReadAtLeast(head, head.Length, false))) is { } start) pieces.Add(new(path, start));
-        var used = ReplayPicker.Last(pieces, now, Seconds);
+        var used = ReplayPicker.Last(pieces, now, Seconds + After);
         if (used.Count == 0) throw new InvalidOperationException("no picture yet");
         long a = (long)(used[0].Start * ReplayTrack.Rate), b = (long)(now * ReplayTrack.Rate);
         var raw = new List<string>();
@@ -141,8 +174,8 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         Directory.CreateDirectory(Ffmpeg.Folder);
         string file = Path.Combine(Ffmpeg.Folder, $"{string.Concat(name.Split(Path.GetInvalidFileNameChars()))} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mp4"), part = file + ".part";
         using var p = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", "concat:" + string.Join('|', used.Select(x => x.Path.Replace('\\', '/'))),
-            .. raw.SelectMany(r => new[] { "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", r }), "-map", "0:v", "-map", "1", "-map", "2", "-map", "3", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
-            "-metadata:s:a:0", "title=Game", "-metadata:s:a:1", "title=Chat", "-metadata:s:a:2", "title=Media", "-t", (now - used[0].Start).ToString("F3", CultureInfo.InvariantCulture), "-movflags", "+faststart", "-f", "mp4", part]);
+            .. raw.SelectMany(r => new[] { "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", r }), "-map", "0:v", "-map", "1", "-map", "2", "-map", "3", "-map", "4", "-c:v", "copy", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "160k",
+            "-metadata:s:a:0", "title=Game", "-metadata:s:a:1", "title=Chat", "-metadata:s:a:2", "title=Media", "-metadata:s:a:3", "title=Microphone", "-t", (now - used[0].Start).ToString("F3", CultureInfo.InvariantCulture), "-f", "mp4", part]);
         try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (InvalidOperationException) { }
         ChildProcesses.Add(p);
         string errors = p.StandardError.ReadToEnd();
@@ -153,7 +186,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         log($"clip saved in {watch.ElapsedMilliseconds} ms, {now - used[0].Start:F0} s, {new FileInfo(file).Length / 1_000_000} MB");
         return file;
     }
-    public void Dispose() => Stop();
+    public void Dispose() => Finish();
 }
 
 /// <summary>Programs started here end together with this process, however it ends.</summary>

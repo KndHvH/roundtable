@@ -51,6 +51,7 @@ sealed class Host(string statePath)
         pipe = new(View, c => queue.Add(() => Handle(c)), () => queue.Add(() => PauseKeys(false)), log.Write);
         pipe.Start();
         Do(() => engine.RestorePending());
+        Do(recorder.CleanUnfinished);
         engine.Mixer.Tap = recorder;
         if (engine.State.On) Do(engine.Start);
         Do(Autostart.Repair);
@@ -66,12 +67,13 @@ sealed class Host(string statePath)
             if (dirty) { Do(SaveLevels); dirty = false; }
             sinceRefresh.Restart();
         }
-        Do(recorder.Stop);
         bool wasOn = engine.State.On;
         engine.Stop();
         engine.State.On = wasOn;
         Do(SaveLevels);
         desktop?.End();
+        // Sound is already back to normal, so a clip on its way can take its time.
+        Do(recorder.Finish);
         return 0;
     }
 
@@ -108,13 +110,15 @@ sealed class Host(string statePath)
     void SaveClip()
     {
         if (!engine.State.Clips) { desktop?.Say("Clips are off", Plum); return; }
-        recorder.Save((file, why) => queue.Add(() =>
+        bool taken = recorder.Save((file, why) => queue.Add(() =>
         {
             if (file is null) { desktop?.Say(why, Plum); return; }
             clipsSaved++;
-            Chime.Play(OutputId, log.Write);
             desktop?.Say("Clip saved", Pink);
         }));
+        if (!taken) return;
+        Chime.Play(OutputId, log.Write);
+        desktop?.Say($"Clipped, plus the next {Recorder.After} seconds", Pink);
     }
     readonly Stopwatch sinceLaunch = Stopwatch.StartNew();
     void Poll()
@@ -143,7 +147,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, engine.Simple ? 0 : m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved));
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving));
     }
 
     void PauseKeys(bool pause)

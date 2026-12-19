@@ -56,6 +56,7 @@ public class ClipTests
     {
         string Join(bool[] c, ExportSize? s = null) => string.Join(' ', ExportPlan.Arguments(new("a.mp4", "b.mp4", 1.5, 4, c, 0), s, "log")[^1]);
         Assert.Contains("[0:a:0][0:a:2]amix=inputs=2", Join([true, false, true])); Assert.Contains("-map 0:a:1", Join([false, true, false])); Assert.Contains("-an", Join([false, false, false]));
+        Assert.Contains("[0:a:1][0:a:3]amix=inputs=2", Join([false, true, false, true]));
         Assert.Contains("-ss 1.5 -t 2.5", Join([true, true, true])); Assert.Contains("-c:v copy", Join([true, true, true])); Assert.Contains("-pass 2", Join([true, true, true], new(1, 1, 480, 30)));
     }
 }

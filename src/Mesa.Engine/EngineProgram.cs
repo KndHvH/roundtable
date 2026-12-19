@@ -45,7 +45,7 @@ public static class EngineProgram
         string? file = null;
         bool asked = false, done = false;
         r.Follow(((uint)Environment.ProcessId, "Mesa test"));
-        while (!done && clock.Elapsed.TotalSeconds < 25)
+        while (!done && clock.Elapsed.TotalSeconds < 45)
         {
             while (n * 480 / 48000.0 < clock.Elapsed.TotalSeconds)
             {
@@ -56,11 +56,16 @@ public static class EngineProgram
                 }
                 n++;
             }
-            if (!asked && clock.Elapsed.TotalSeconds > 8) { asked = true; r.Save((f, why) => { file = f; Note($"file {f} {why}"); done = true; }); }
+            if (!asked && clock.Elapsed.TotalSeconds > 5) { asked = true; r.Save((f, why) => { file = f; Note($"file {f} {why}"); done = true; }); }
             Thread.Sleep(5);
         }
         Note($"still recording after saving: {r.Recording}");
-        r.Stop();
+        // Closing right after the key press must still give a clip.
+        var quick = new ManualResetEventSlim();
+        r.Save((f, why) => { Note($"closed early: file {f} {why}"); quick.Set(); });
+        Thread.Sleep(1000);
+        r.Finish();
+        Note($"early clip answered: {quick.Wait(2000)}");
         Note($"replay files left: {Directory.Exists(Path.Combine(folder, "replay"))}");
         File.WriteAllLines(report, lines);
         return file is null ? 1 : 0;

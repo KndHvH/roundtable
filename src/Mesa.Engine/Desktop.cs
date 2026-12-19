@@ -68,6 +68,9 @@ sealed class Desktop : Form
 
     sealed class Notice : Form
     {
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(nint h, uint affinity);
+        // Seen on the screen, but not in clips.
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SetWindowDisplayAffinity(Handle, 0x11); }
         readonly System.Windows.Forms.Timer hide = new() { Interval = 1400 };
         readonly Font font = new("Bahnschrift", 15, FontStyle.Bold);
         string text = "";

@@ -7,7 +7,7 @@ namespace Mesa.Core;
 public record Command(string Name, ChannelId? Channel = null, float Value = 0, string? Text = null, float[]? Gains = null, string? Target = null);
 public record ChannelView(ChannelId Id, float Volume, bool Muted, float Level, float[] Gains, float Noise = 0, bool NoiseFailed = false);
 /// <param name="Saved">Grows by one with each clip, so the window knows when to look again.</param>
-public record ClipView(bool On, bool Recording, int Saved);
+public record ClipView(bool On, bool Recording, int Saved, bool Saving = false);
 public record EngineView(EngineStatus Status, bool On, OutputDevice? Headphones, IReadOnlyList<OutputDevice> Outputs, IReadOnlyList<ProgramInfo> Programs,
     ChannelView[] Channels, float Master, bool MasterMuted, string? Mic, bool MicMuted, string[] BusyKeys, Dictionary<string, string> Keys, string KeyNote, bool Simple = false, IReadOnlyList<OutputDevice>? Order = null, bool Autostart = false, ClipView? Clips = null);
 

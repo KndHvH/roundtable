@@ -107,8 +107,8 @@ Protótipo ligado e com janela: 3,8% e 167 MB.
 Formato dos presets e detalhes do protocolo entre janela e motor.
 
 ## Clipes
-- Com um jogo na área Jogo, o ffmpeg grava a tela dele a 60 fps e 20 Mbps pelo codificador da placa de vídeo, em pedaços de 2 s reusados em círculo. Nada fica na memória; cerca de 600 MB em disco.
-- Jogo, Conversa e Mídia vão para três arquivos circulares, antes de volume e efeitos. O microfone não é gravado.
-- Vídeo e som usam o mesmo relógio. Alt + S junta os últimos 3 minutos sem recodificar o vídeo, em Vídeos\Mesa, com três trilhas; depois toca um aviso.
+- Com um jogo na área Jogo, o ffmpeg grava a tela dele a 60 fps e 20 Mbps pelo codificador da placa de vídeo, em pedaços de 2 s reusados em círculo. Nada fica na memória; cerca de 800 MB em disco.
+- Jogo, Conversa e Mídia vão para arquivos circulares, antes de volume e efeitos. O microfone padrão vai para um quarto, menos se for Bluetooth, porque abri-lo derruba a qualidade do fone.
+- Vídeo e som usam o mesmo relógio. Alt + S toca um aviso na hora, espera mais 15 segundos e junta tudo com os 3 minutos anteriores, sem recodificar o vídeo, em Vídeos\Mesa, com quatro trilhas.
 - Tela Clipes: lista, player, corte, mudo por canal e exportação em original (sem recodificar), 10, 50 ou 100 MB (x264 em duas passadas, refeito com menos se passar do limite).
-- O gravador morre junto com o motor e recomeça se cair. Placas AMD e o codificador do Windows estão previstos, mas não foram testados.
+- Fechar o Mesa no meio termina o clipe com o que já há. O gravador morre junto com o motor e recomeça se cair. Placas AMD e o codificador do Windows estão previstos, mas não foram testados.

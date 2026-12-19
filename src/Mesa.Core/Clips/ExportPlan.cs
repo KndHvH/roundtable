@@ -2,7 +2,7 @@ using System.Globalization;
 namespace Mesa.Core.Clips;
 
 /// <param name="Megabytes">Zero keeps the original picture.</param>
-/// <param name="Channels">Which of game, chat and media are heard.</param>
+/// <param name="Channels">Which of the clip's sound tracks are heard: game, chat, media, microphone.</param>
 public record ExportJob(string Input, string Output, double From, double To, bool[] Channels, int Megabytes);
 public record ExportSize(int VideoBits, int AudioBits, int Height, int Fps);
 
@@ -25,7 +25,7 @@ public static class ExportPlan
     {
         static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
         string[] input = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-ss", N(job.From), "-t", N(job.To - job.From), "-i", job.Input];
-        var heard = Enumerable.Range(0, 3).Where(i => job.Channels[i]).ToList();
+        var heard = Enumerable.Range(0, job.Channels.Length).Where(i => job.Channels[i]).ToList();
         string[] sound = heard.Count switch
         {
             0 => ["-an"],

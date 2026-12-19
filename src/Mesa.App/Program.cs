@@ -60,7 +60,7 @@ static class Program
     static void ExportTest(string source, string folder)
     {
         var lines = new List<string>();
-        foreach (var (mb, heard) in new[] { (0, new[] { true, false, true }), (1, new[] { true, true, true }), (10, new[] { false, true, false }) })
+        foreach (var (mb, heard) in new[] { (0, new[] { true, false, true }), (1, new[] { true, true, true }), (10, new[] { false, true, false, true }) })
         {
             var watch = System.Diagnostics.Stopwatch.StartNew(); double last = 0; string file = System.IO.Path.Combine(folder, $"e{mb}.mp4");
             try { Exporter.Run(new(source, file, 1.5, 5.5, heard, mb), 1440, p => last = p); lines.Add($"{file}|{new System.IO.FileInfo(file).Length / 1e6:F2} MB|progress {last:F2}|{watch.ElapsedMilliseconds} ms"); }

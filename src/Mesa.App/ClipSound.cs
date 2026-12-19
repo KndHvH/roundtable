@@ -5,7 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 namespace Mesa.App;
 
-/// <summary>Plays the three channels of a clip together. Any of them can be muted while it plays.</summary>
+/// <summary>Plays the channels of a clip together. Any of them can be muted while it plays.</summary>
 sealed class ClipSound : IWaveProvider, IDisposable
 {
     const int Bytes = 4, Latency = 80;
@@ -18,15 +18,17 @@ sealed class ClipSound : IWaveProvider, IDisposable
     readonly byte[] buffer = new byte[48000];
     WasapiOut? output;
     long frame;
-    public bool[] Heard { get; } = [true, true, true];
+    public bool[] Heard { get; }
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
 
     /// <summary>Unpacks the sound first, so call it away from the window's thread.</summary>
     public ClipSound(string clip)
     {
+        Heard = [.. Enumerable.Repeat(true, Math.Min(4, Ffmpeg.SoundTracks(clip)))];
+        if (Heard.Length == 0) throw new IOException("no sound");
         Directory.CreateDirectory(folder);
-        string[] files = [.. Enumerable.Range(0, 3).Select(i => Path.Combine(folder, i + ".raw"))];
-        using (var p = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", clip, .. files.SelectMany((f, i) => new[] { "-map", $"0:a:{i}?", "-f", "s16le", "-ar", "48000", "-ac", "2", f })]))
+        string[] files = [.. Enumerable.Range(0, Heard.Length).Select(i => Path.Combine(folder, i + ".raw"))];
+        using (var p = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", clip, .. files.SelectMany((f, i) => new[] { "-map", $"0:a:{i}", "-f", "s16le", "-ar", "48000", "-ac", "2", f })]))
         {
             string errors = p.StandardError.ReadToEnd();
             p.WaitForExit();
@@ -59,7 +61,7 @@ sealed class ClipSound : IWaveProvider, IDisposable
         mix.Clear();
         lock (gate)
         {
-            for (int c = 0; c < 3; c++)
+            for (int c = 0; c < tracks.Length; c++)
                 for (int done = 0; done < mix.Length;)
                 {
                     int n = tracks[c].ReadAtLeast(buffer.AsSpan(0, Math.Min(buffer.Length, (mix.Length - done) * 2)), Math.Min(buffer.Length, (mix.Length - done) * 2), false) / 2;

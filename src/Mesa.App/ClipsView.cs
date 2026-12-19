@@ -20,7 +20,7 @@ sealed class ClipsView : Grid, IDisposable
     readonly MediaElement video = new() { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual, IsMuted = true, ScrubbingEnabled = true, Stretch = Stretch.Uniform };
     readonly TimeLine line = new();
     readonly Button record, play, delete, cancelExport, showFile;
-    readonly Button[] channels = new Button[3], exports = new Button[Sizes.Length];
+    readonly Button[] channels = new Button[4], exports = new Button[Sizes.Length];
     readonly TextBlock state = Look.Label("", 15, Look.Soft), time = Look.Label("", 16, null, true), note = Look.Label("", 15, Look.Soft), empty = Look.Label("", 18, Look.Soft);
     readonly DockPanel editor = new() { Visibility = Visibility.Collapsed };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -40,7 +40,7 @@ sealed class ClipsView : Grid, IDisposable
         Margin = new(30, 16, 30, 20);
         ColumnDefinitions.Add(new() { Width = new(290) }); ColumnDefinitions.Add(new());
         record = Look.Button("", () => send(new("clips", null, view?.On == true ? 0 : 1)));
-        play = Look.Button("Play", Toggle, Look.Text, Look.Room); play.Width = 100;
+        play = Look.Button("Play", Toggle, Look.Text, Look.Room); play.Width = 84;
         delete = Look.Button("Delete", Delete);
         cancelExport = Look.Button("Cancel", () => exporting?.Cancel()); cancelExport.Visibility = Visibility.Collapsed;
         showFile = Look.Button("Show in folder", () => { if (exported is not null) Process.Start("explorer.exe", $"/select,\"{exported}\"")?.Dispose(); }); showFile.Visibility = Visibility.Collapsed;
@@ -60,7 +60,7 @@ sealed class ClipsView : Grid, IDisposable
         DockPanel.SetDock(delete, Dock.Right); first.Children.Add(delete);
         time.Margin = new(14, 0, 14, 0); time.VerticalAlignment = VerticalAlignment.Center;
         var mutes = new StackPanel { Orientation = Orientation.Horizontal };
-        for (int i = 0; i < 3; i++) { int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); } }); channels[i].Margin = new(0, 0, 8, 0); channels[i].MinWidth = 112; mutes.Children.Add(channels[i]); }
+        for (int i = 0; i < 4; i++) { int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); } }); channels[i].Margin = new(0, 0, 8, 0); channels[i].MinWidth = i == 3 ? 96 : 112; mutes.Children.Add(channels[i]); }
         first.Children.Add(play); first.Children.Add(time); first.Children.Add(mutes);
         controls.Children.Add(line); controls.Children.Add(first);
         var second = new DockPanel { Margin = new(0, 14, 0, 0) };
@@ -95,7 +95,7 @@ sealed class ClipsView : Grid, IDisposable
         view = v.Clips;
         bool on = view?.On == true;
         record.Content = on ? "On" : "Off"; record.Background = on ? Look.Text : Look.Felt; record.Foreground = on ? Look.Room : Look.Text;
-        state.Text = !on ? "Nothing is being recorded." : Ffmpeg.Path is null ? "ffmpeg is missing, so clips cannot be recorded." : view!.Recording ? $"Keeping the last 3 minutes. {key} saves them." : "Starts when a game is open in the Game area.";
+        state.Text = !on ? "Nothing is being recorded." : Ffmpeg.Path is null ? "ffmpeg is missing, so clips cannot be recorded." : view!.Saving ? "Saving a clip. It shows up here in a moment." : view.Recording ? $"Keeping the last 3 minutes. {key} saves them." : "Starts when a game is open in the Game area.";
         empty.Text = $"Press {key} while playing\nto save the last 3 minutes.";
         if (more && IsVisible) Fill();
     }
@@ -167,10 +167,13 @@ sealed class ClipsView : Grid, IDisposable
     void ShowTime() => time.Text = $"{Clock(line.At)}   cut of {Clock(line.To - line.From)}";
     void ShowChannels()
     {
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
         {
+            channels[i].Visibility = i < (sound?.Heard.Length ?? 4) ? Visibility.Visible : Visibility.Collapsed;
+            if (i >= (sound?.Heard.Length ?? 4)) continue;
+            string name = i == 3 ? "Mic" : Look.Names[i];
             bool on = sound?.Heard[i] != false;
-            channels[i].Content = on ? Look.Names[i] : Look.Names[i] + " muted"; channels[i].Background = on ? Look.Channel[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
+            channels[i].Content = on ? name : name + " muted"; channels[i].Background = on ? Look.Area[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
         }
     }
     void ShowSizes()

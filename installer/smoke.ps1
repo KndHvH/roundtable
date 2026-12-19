@@ -21,7 +21,7 @@ function Wait-Engine {
 
 # Machines at GitHub start with the sound service off.
 Start-Service AudioEndpointBuilder, Audiosrv
-function Test-Cable { [bool](Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue | Where-Object FriendlyName -like 'CABLE Input*') }
+function Test-Cable { [bool](Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue | Where-Object FriendlyName -like '*(VB-Audio Virtual Cable)') }
 Assert-That (-not (Test-Cable)) 'the sound cable is not there yet'
 
 foreach ($mode in @{ For = '/CURRENTUSER'; Hive = 'HKCU'; Folder = "$env:LOCALAPPDATA\Programs\Roundtable"; Starts = '--engine' }, @{ For = '/ALLUSERS'; Hive = 'HKLM'; Folder = "$env:ProgramFiles\Roundtable"; Starts = '--signin' }) {

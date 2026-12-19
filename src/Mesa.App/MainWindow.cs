@@ -1,4 +1,5 @@
 using Mesa.Core;
+using Mesa.Core.Clips;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -27,6 +28,8 @@ sealed class MainWindow : Window
     readonly Button updateNow;
     Button? updateTab;
     readonly WrapPanel presets = new() { Margin = new(0, 8, 0, 8) }, themes = new();
+    readonly Button[] clipModes = new Button[3], clipLengths = new Button[ClipLength.Choices.Length];
+    readonly TextBlock clipNote = Look.Label("", 14, Look.Soft), lengthNote = Look.Label("", 14, Look.Soft);
     readonly List<(Button Tab, UIElement Page)> tabs = [];
     readonly Dictionary<string, Button> keyButtons = [];
     readonly ClipsView clips;
@@ -224,6 +227,15 @@ sealed class MainWindow : Window
         DockPanel.SetDock(autostart, Dock.Right); row.Children.Add(autostart); row.Children.Add(Look.Label("Start with Windows", 17, null, true));
         p.Children.Add(row);
         p.Children.Add(Look.Label("Starts without a window, just the icon near the clock.", 14, Look.Soft));
+        WrapPanel Choices(string title, Button[] into, IEnumerable<(string Text, Command Send)> all)
+        {
+            var t = Look.Label(title, 17, null, true); t.Margin = new(0, 22, 0, 8); p.Children.Add(t);
+            var w = new WrapPanel(); int n = 0;
+            foreach (var (text, command) in all) { var b = into[n++] = Look.Button(text, () => send(command)); b.Margin = new(0, 0, 6, 6); b.Padding = new(12, 6, 12, 6); w.Children.Add(b); }
+            p.Children.Add(w); return w;
+        }
+        Choices("Record clips", clipModes, [("Off", new("clips", null, 0)), ("Games", new("clips", null, 1)), ("Always", new("clips", null, 2))]); p.Children.Add(clipNote);
+        Choices("Clip length", clipLengths, ClipLength.Choices.Select(s => (s < 60 ? $"{s} s" : $"{s / 60} min", new Command("cliplength", null, s)))); p.Children.Add(lengthNote);
         p.Children.Add(Look.Label("Theme", 17, null, true)); ((FrameworkElement)p.Children[^1]).Margin = new(0, 22, 0, 8);
         foreach (var t in Themes.All)
         {
@@ -352,6 +364,15 @@ sealed class MainWindow : Window
         ShowKeys();
         themes.IsEnabled = !clips.Exporting; // a new window would cancel it
         ShowOrder(v);
+        if (v.Clips is { } c)
+        {
+            static void Mark(Button b, bool on) { b.Background = on ? Look.Text : Look.Felt; b.Foreground = on ? Look.Room : Look.Text; }
+            int mode = !c.On ? 0 : c.Always ? 2 : 1;
+            for (int i = 0; i < 3; i++) Mark(clipModes[i], i == mode);
+            for (int i = 0; i < clipLengths.Length; i++) Mark(clipLengths[i], ClipLength.Choices[i] == c.Seconds);
+            clipNote.Text = mode switch { 0 => "Nothing is recorded.", 1 => "Records the screen while a game is open in the Game area.", _ => "Records the game's screen, or the main one without a game. Anything on it can end up in a clip, and the microphone stays in use." };
+            lengthNote.Text = $"How far back a clip goes. It also gets the 15 seconds after you press {Pretty(v.Keys.GetValueOrDefault("Clip", ""))}.";
+        }
         if (v.MicNoise > 0) lastMicNoise = v.MicNoise;
         if (!micNoise.Dragging) micNoise.Value = lastMicNoise;
         micNoise.Opacity = v.MicNoise > 0 ? 1 : .45;

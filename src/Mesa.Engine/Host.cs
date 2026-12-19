@@ -1,4 +1,5 @@
 using Mesa.Core;
+using Mesa.Core.Clips;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
@@ -131,7 +132,8 @@ sealed class Host(string statePath)
     void SaveClip()
     {
         if (!engine.State.Clips) { desktop?.Say("Clips are off", Plum); return; }
-        bool taken = recorder.Save((file, why) => queue.Add(() =>
+        if (!engine.IsOn) { desktop?.Say("Roundtable is off", Plum); return; }
+        bool taken = recorder.Save(ClipLength.Valid(engine.State.ClipSeconds), (file, why) => queue.Add(() =>
         {
             // The sound already told that it was clipped, so only a failure is worth a notice.
             if (file is null) desktop?.Say(why, Plum); else clipsSaved++;
@@ -148,7 +150,7 @@ sealed class Host(string statePath)
         if (!engine.IsOn && engine.State.On && sinceLaunch.Elapsed.TotalSeconds < 60) Do(engine.Start);
         var before = engine.Snapshot.Headphones;
         engine.Refresh();
-        Do(() => recorder.Follow(engine.IsOn && engine.State.Clips ? engine.Game : null));
+        Do(() => { if (engine.IsOn && engine.State.Clips) recorder.Follow(engine.Game, engine.State.ClipsAlways); else recorder.Idle(); });
         if (engine.IsOn && before is not null && engine.Snapshot.Headphones is { } now && now.Id != before.Id) desktop?.Say("Sound on " + now.Name, Plum);
         Do(FollowMics);
         mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
@@ -184,7 +186,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving), m.Levels(), mics, engine.State.MicNoise, micNoiseFailed);
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving, engine.State.ClipsAlways, ClipLength.Valid(engine.State.ClipSeconds)), m.Levels(), mics, engine.State.MicNoise, micNoiseFailed);
     }
 
     void PauseKeys(bool pause)
@@ -237,7 +239,8 @@ sealed class Host(string statePath)
             case "micup" when c.Text is { } id: micOrder.Raise(id); Do(FollowMics); mic = Microphone.Read(); break;
             case "autostart": Autostart.Set(c.Value > 0); autostart = Autostart.Enabled; break;
             case "clip": SaveClip(); break;
-            case "clips": engine.State.Clips = c.Value > 0; engine.Save(); recorder.Retry(); if (!engine.State.Clips) recorder.Stop(); break;
+            case "clips": engine.State.Clips = c.Value > 0; engine.State.ClipsAlways = c.Value > 1; engine.Save(); recorder.Retry(); if (!engine.State.Clips) recorder.Idle(); break;
+            case "cliplength": engine.State.ClipSeconds = ClipLength.Valid((int)c.Value); engine.Save(); break;
             case "eq" when c.Channel is { } id && c.Gains is { Length: 5 } g: engine.Mixer[id].Eq.SetGains(g); gains[id] = g; break;
             case "noise" when c.Channel is { } id: SetNoise(id, c.Value); break;
             case "micnoise": SetMicNoise(c.Value); break;

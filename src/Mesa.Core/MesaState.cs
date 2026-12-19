@@ -27,6 +27,10 @@ public sealed class MesaState
     public bool On { get; set; }
     /// <summary>Whether the last minutes of a game are kept for clips.</summary>
     public bool Clips { get; set; } = true;
+    /// <summary>Whether the main screen is recorded when there is no game.</summary>
+    public bool ClipsAlways { get; set; }
+    /// <summary>How far back a clip goes.</summary>
+    public int ClipSeconds { get; set; } = Mesa.Core.Clips.ClipLength.Default;
     /// <summary>Shortcuts the user changed. Empty until the first change.</summary>
     public Dictionary<string, string> Keys { get; set; } = [];
     /// <summary>Channel volumes of each output. Mutes are shared by all of them.</summary>

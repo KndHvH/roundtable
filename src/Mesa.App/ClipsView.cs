@@ -20,7 +20,7 @@ sealed class ClipsView : Grid, IDisposable
     internal readonly ScrollViewer Scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     readonly MediaElement video = new() { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual, IsMuted = true, ScrubbingEnabled = true, Stretch = Stretch.Uniform };
     readonly TimeLine line = new();
-    readonly Button record, play, delete, cancelExport, showFile, picture, mp3;
+    readonly Button play, delete, cancelExport, showFile, picture, mp3;
     readonly TextBlock soundOnly = Look.Label("Sound only", 22, Brushes.White);
     readonly Button[] channels = new Button[4], exports = new Button[Sizes.Length];
     readonly Bar[] volumes = new Bar[4];
@@ -44,7 +44,6 @@ sealed class ClipsView : Grid, IDisposable
         ClipSound.Clean();
         Margin = new(30, 16, 30, 20);
         ColumnDefinitions.Add(new() { Width = new(290) }); ColumnDefinitions.Add(new());
-        record = Look.Button("", () => send(new("clips", null, view?.On == true ? 0 : 1)));
         play = Look.Button("Play", Toggle, Look.Text, Look.Room); play.Width = 84;
         delete = Look.Button("Delete", Delete);
         cancelExport = Look.Button("Cancel", () => exporting?.Cancel()); cancelExport.Visibility = Visibility.Collapsed;
@@ -52,7 +51,7 @@ sealed class ClipsView : Grid, IDisposable
 
         var left = new DockPanel { Margin = new(0, 0, 24, 0) };
         var top = new StackPanel { Margin = new(0, 0, 0, 12) };
-        var row = new DockPanel(); DockPanel.SetDock(record, Dock.Right); row.Children.Add(record); row.Children.Add(Look.Label("Record games", 18, null, true));
+        var row = Look.Label("Clips", 18, null, true);
         state.TextWrapping = TextWrapping.Wrap; state.Margin = new(0, 6, 0, 0);
         top.Children.Add(row); top.Children.Add(state);
         DockPanel.SetDock(top, Dock.Top); left.Children.Add(top);
@@ -115,9 +114,8 @@ sealed class ClipsView : Grid, IDisposable
         bool more = v.Clips?.Saved != view?.Saved;
         view = v.Clips;
         bool on = view?.On == true;
-        record.Content = on ? "On" : "Off"; record.Background = on ? Look.Text : Look.Felt; record.Foreground = on ? Look.Room : Look.Text;
-        state.Text = !on ? "Nothing is being recorded." : Ffmpeg.Path is null ? "ffmpeg is missing, so clips cannot be recorded." : view!.Saving ? "Saving a clip. It shows up here in a moment." : view.Recording ? $"Keeping the last 3 minutes. {key} saves them." : "Starts when a game is open in the Game area.";
-        empty.Text = $"Press {key} while playing\nto save the last 3 minutes.";
+        state.Text = !on ? "Recording is off. Turn it on in Settings." : Ffmpeg.Path is null ? "ffmpeg is missing, so clips cannot be recorded." : view!.Saving ? "Saving a clip. It shows up here in a moment." : view.Recording ? $"Keeping the last {ClipLength.Say(view.Seconds)}. {key} saves a clip." : view.Always ? "Waiting to record the screen." : "Starts when a game is open in the Game area.";
+        empty.Text = $"Press {key} to save\nthe last {ClipLength.Say(view?.Seconds ?? ClipLength.Default)}.";
         if (more && IsVisible) Fill();
     }
 

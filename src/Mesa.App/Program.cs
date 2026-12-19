@@ -201,7 +201,7 @@ static class Program
     {
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
         OutputDevice d = new("a", "Headphones (Example)"), other = new("b", "Monitor (Example)");
-        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", [d, other, new("c", "Wired headphones (Example)")], true, null, new() { ["ExampleGame"] = .3f, ["Discord"] = .1f, ["firefox"] = 0 }, new([new("x", "Desk microphone (Example)"), new("y", "Webcam (Example)")], ["y"], "y"));
+        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", [d, other, new("c", "Wired headphones (Example)")], true, new(true, true, 1, false, true, 60), new() { ["ExampleGame"] = .3f, ["Discord"] = .1f, ["firefox"] = 0 }, new([new("x", "Desk microphone (Example)"), new("y", "Webcam (Example)")], ["y"], "y"));
         if (tab == 5) { Updater.Found = new(new(1, 1), "", "", 0); Updater.Note = "Downloading: 42%"; }
         if (tab == 1) v = v with { Programs = [.. v.Programs.Where(p => p.Channel is not null)] }; // nothing off the table
         if (tab == 9) { v = v with { Status = EngineStatus.NeedsCable, On = false }; tab = 0; }

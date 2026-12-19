@@ -84,8 +84,8 @@ static class Program
     static void Shot(string file, int tab)
     {
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
-        OutputDevice d = new("a", "Headphones (Exemplo)");
-        var v = new EngineView(EngineStatus.Playing, true, d, [d], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "");
+        OutputDevice d = new("a", "Headphones (Exemplo)"), other = new("b", "Monitor (Exemplo)");
+        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", false, [d, other, new("c", "Fone com fio (Exemplo)")], true);
         var app = new Application();
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         w.OpenTab(tab);

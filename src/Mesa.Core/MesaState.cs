@@ -9,6 +9,11 @@ public sealed class MesaState
     public bool SinkWasMuted { get; set; }
     /// <summary>Windows volume of each program before it was changed.</summary>
     public Dictionary<string, SavedLevel> PreviousLevels { get; set; } = [];
+    /// <summary>Every output seen so far, most wanted first.</summary>
+    public List<OutputDevice> OutputOrder { get; set; } = [];
+    /// <summary>The output that last carried muted programs.</summary>
+    public string? LastSinkId { get; set; }
+    /// <summary>Only read from older files, to start the order.</summary>
     public string? PreferredOutputId { get; set; }
     /// <summary>A null channel means the user asked to leave that program alone.</summary>
     public Dictionary<string, ChannelId?> Choices { get; set; } = [];

@@ -16,17 +16,17 @@ sealed class MainWindow : Window
     readonly TableView table = new();
     readonly EqView eq = new();
     readonly TextBlock status = Look.Label("", 16, Look.Soft), title = Look.Label("", 34, null, true), keyNote = Look.Label("", 15, Look.Channel[2]), example = Look.Label("", 16, Look.Soft), noiseNote = Look.Label("", 14, Look.Soft);
-    readonly Button power, output, mute, micButton, noiseToggle;
+    readonly Button power, output, mute, micButton, noiseToggle, autostart;
     readonly Bar noise = new Bar(Look.Text, Look.Felt2, "Força do filtro de ruído") { MinWidth = 160, Margin = new(12, 0, 0, 0) }.Setup();
     readonly float[] lastNoise = [.8f, .8f, .8f];
-    readonly StackPanel programs = new(), effects = new();
+    readonly StackPanel programs = new(), effects = new(), order = new() { Margin = new(0, 8, 0, 0) };
     readonly WrapPanel presets = new() { Margin = new(0, 8, 0, 8) };
     readonly List<(Button Tab, UIElement Page)> tabs = [];
     readonly Dictionary<string, Button> keyButtons = [];
     readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     Popup? programMenu;
     EngineView? view;
-    string programsKey = "", presetsKey = "";
+    string orderKey = "", programsKey = "", presetsKey = "";
     string? recording;
     bool animating, picked = true;
     TimeSpan lastFrame;
@@ -41,6 +41,7 @@ sealed class MainWindow : Window
         output = Look.Button("", () => { if (view is { } v) Picker.Open(output!, v.Outputs.Select(d => (d.Name, d.Id == v.Headphones?.Id, (Action)(() => send(new("output", null, 0, d.Id)))))); });
         mute = Look.Button("", () => { if (view is { } v) send(new("mute", (ChannelId)table.Selected, v.Channels[table.Selected].Muted ? 0 : 1)); });
         micButton = Look.Button("", () => { if (view is { } v) send(new("micmute", null, v.MicMuted ? 0 : 1)); });
+        autostart = Look.Button("", () => { if (view is { } v) send(new("autostart", null, v.Autostart ? 0 : 1)); });
         noiseToggle = Look.Button("", () => { if (view is { } v && table.Selected is var i) send(new("noise", (ChannelId)i, v.Channels[i].Noise > 0 ? 0 : lastNoise[i])); });
         noise.Changed += x => { if (table.Selected is var i) { lastNoise[i] = Math.Max(.05f, (float)x); send(new("noise", (ChannelId)i, lastNoise[i])); } };
         eq.Changed += g => { send(new("eq", (ChannelId)table.Selected, 0, null, g)); };
@@ -55,7 +56,7 @@ sealed class MainWindow : Window
 
         var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 12) };
         var pages = new Grid { MinHeight = 480 };
-        foreach (var (name, page) in new (string, UIElement)[] { ("Canal", ChannelPage()), ("Atalhos", KeysPage()) })
+        foreach (var (name, page) in new (string, UIElement)[] { ("Canal", ChannelPage()), ("Atalhos", KeysPage()), ("Saídas", OutputsPage()) })
         {
             int index = tabs.Count;
             var b = Look.Button(name, () => OpenTab(index), Brushes.Transparent);
@@ -151,6 +152,41 @@ sealed class MainWindow : Window
         return p;
     }
 
+    StackPanel OutputsPage()
+    {
+        var p = new StackPanel();
+        p.Children.Add(Look.Label("Ordem de prioridade", 24, null, true));
+        var note = Look.Label("Se a primeira cair, o som vai para a próxima. Quando ela voltar, o som volta.", 15, Look.Soft); note.TextWrapping = TextWrapping.Wrap;
+        p.Children.Add(note); p.Children.Add(order);
+        var row = new DockPanel { Margin = new(0, 26, 0, 0) };
+        DockPanel.SetDock(autostart, Dock.Right); row.Children.Add(autostart); row.Children.Add(Look.Label("Abrir com o Windows", 17, null, true));
+        p.Children.Add(row);
+        p.Children.Add(Look.Label("Abre sem janela, só o ícone perto do relógio.", 14, Look.Soft));
+        return p;
+    }
+    void ShowOrder(EngineView v)
+    {
+        autostart.Content = v.Autostart ? "Ligado" : "Desligado"; autostart.Background = v.Autostart ? Look.Text : Look.Felt; autostart.Foreground = v.Autostart ? Look.Room : Look.Text;
+        var list = v.Order ?? [];
+        var key = v.On + v.Headphones?.Id + string.Join("|", list) + "/" + string.Join("|", v.Outputs);
+        if (key == orderKey) return;
+        orderKey = key; order.Children.Clear();
+        for (int i = 0; i < list.Count; i++)
+        {
+            var d = list[i];
+            bool here = v.Outputs.Any(o => o.Id == d.Id), playing = v.On && d.Id == v.Headphones?.Id;
+            var row = new DockPanel { Margin = new(0, 8, 0, 0), MinHeight = 44 };
+            var up = Look.Button("Subir", () => send(new("outputup", null, 0, d.Id))); up.Padding = new(12, 5, 12, 5); up.FontSize = 15;
+            AutomationProperties.SetName(up, "Subir " + d.Name);
+            if (i > 0) { DockPanel.SetDock(up, Dock.Right); row.Children.Add(up); }
+            var number = Look.Label($"{i + 1}", 26, here ? Look.Text : Look.Soft, true); number.Width = 34; DockPanel.SetDock(number, Dock.Left); row.Children.Add(number);
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(Look.Label(d.Name, 16, here ? Look.Text : Look.Soft));
+            text.Children.Add(Look.Label(playing ? "Tocando agora" : here ? "Pronta" : "Desconectada", 14, playing ? Look.Channel[2] : Look.Soft));
+            row.Children.Add(text); order.Children.Add(row);
+        }
+    }
+
     static string Pretty(string key) => key.Replace("+", " + ").Replace("Right", "→").Replace("Left", "←");
     void StartRecording(string id) { StopRecording(); recording = id; keyButtons[id].Content = "Aperte a tecla"; send(new("pausekeys", null, 1)); }
     void StopRecording() { if (recording is null) return; recording = null; send(new("pausekeys", null, 0)); ShowKeys(); }
@@ -190,13 +226,14 @@ sealed class MainWindow : Window
             EngineStatus.WaitingForHeadphones => "Fone desconectado. O som volta sozinho quando ele ligar.",
             EngineStatus.NoHeadphones => "Nenhuma saída de som. Conecte um fone ou uma caixa.",
             EngineStatus.NeedsSecondOutput => "Falta uma segunda saída ativa, como o som do monitor. Ative em Configurações do Windows, Som.",
-            EngineStatus.SinkLost => "O monitor desligou, então o Mesa parou e devolveu o som. Ligue de novo quando ele voltar.",
+            EngineStatus.SinkLost => "O monitor desligou, então o Mesa parou e devolveu o som. Ele volta sozinho com o monitor.",
             EngineStatus.Failed => "Não consegui ligar e devolvi tudo. Tente de novo.",
             _ => "Desligado. Seu som está como o Windows deixou."
         };
         power.Content = v.On ? "Desligar" : "Ligar";
         output.Content = v.Headphones is { } h ? "Som em " + h.Name : "Escolher saída";
         ShowKeys();
+        ShowOrder(v);
         int s = table.Selected;
         bool muted = v.Channels[s].Muted;
         micButton.IsEnabled = v.Mic is not null;

@@ -51,6 +51,8 @@ sealed class Host(string statePath)
         pipe.Start();
         Do(() => engine.RestorePending());
         if (engine.State.On) Do(engine.Start);
+        Do(Autostart.Repair);
+        Do(() => autostart = Autostart.Enabled);
         var sinceRefresh = Stopwatch.StartNew();
         Do(Poll);
         while (!quit)
@@ -97,7 +99,17 @@ sealed class Host(string statePath)
     void Do(Action a) { try { a(); } catch (Exception e) { log.Write("error: " + e); } }
     // While off there may be no chosen output yet, so follow the Windows default.
     string? OutputId => engine.Snapshot.Headphones?.Id ?? audio.DefaultOutputId();
-    void Poll() { engine.Refresh(); mic = Microphone.Read(); speaker = Speaker.Read(OutputId); }
+    bool autostart;
+    readonly Stopwatch sinceLaunch = Stopwatch.StartNew();
+    void Poll()
+    {
+        // Right after Windows starts, its sound service may not be ready.
+        if (!engine.IsOn && engine.State.On && sinceLaunch.Elapsed.TotalSeconds < 60) Do(engine.Start);
+        var before = engine.Snapshot.Headphones;
+        engine.Refresh();
+        if (engine.IsOn && before is not null && engine.Snapshot.Headphones is { } now && now.Id != before.Id) desktop?.Say("Som em " + now.Name, Plum);
+         mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
+    }
     void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Mesa ligado" : "Mesa desligado", Plum); }
 
     void SaveLevels()
@@ -114,7 +126,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, engine.Simple ? 0 : m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple);
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart);
     }
 
     void PauseKeys(bool pause)
@@ -162,6 +174,8 @@ sealed class Host(string statePath)
             case "mute": Speaker.SetMuted(OutputId, c.Value > 0); speaker = Speaker.Read(OutputId); break;
             case "assign" when c.Text is { } program: engine.Assign(program, c.Channel); break;
             case "output" when c.Text is { } id: engine.UseOutput(id); break;
+            case "outputup" when c.Text is { } id: engine.RaiseOutput(id); break;
+            case "autostart": Autostart.Set(c.Value > 0); autostart = Autostart.Enabled; break;
             case "eq" when c.Channel is { } id && c.Gains is { Length: 5 } g: engine.Mixer[id].Eq.SetGains(g); gains[id] = g; break;
             case "noise" when c.Channel is { } id: SetNoise(id, c.Value); break;
             case "micmute": Microphone.SetMuted(c.Value > 0); mic = Microphone.Read(); break;

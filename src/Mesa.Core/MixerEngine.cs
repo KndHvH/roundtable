@@ -31,7 +31,9 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     {
         if (IsOn) return;
         RestorePending();
-        var plan = DevicePicker.Pick(audio.Outputs(), audio.DefaultOutputId(), state.PreferredOutputId);
+        var outputs = audio.Outputs();
+        UpdateOrder(outputs);
+        var plan = Plan(outputs);
         headphones = plan.Headphones;
         if (plan.Headphones is null || plan.Sink is null)
         {
@@ -48,6 +50,9 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
             IsOn = true;
             Simple = plan.Simple;
             LoadVolumes();
+            arrived.Clear();
+            seen.Clear();
+            foreach (var d in outputs) seen[d.Id] = Settled;
             if (Simple) PlayStraight(); else PlayMixed(plan.Headphones.Id);
             log($"on, sink {plan.Sink.Name}");
             Refresh();
@@ -80,11 +85,18 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     public void UseOutput(string deviceId)
     {
         var device = audio.Outputs().FirstOrDefault(d => d.Id == deviceId);
+        arrived.Clear(); // a choice made by hand stays until something is plugged or unplugged
         if (device is null || DevicePicker.IsCallMode(device.Name) || (IsOn && deviceId == headphones?.Id)) return;
+        SwitchTo(device);
+        Refresh();
+    }
+
+    void SwitchTo(OutputDevice device)
+    {
+        string deviceId = device.Id;
         bool muted = false;
         if (IsOn && headphones is { } old) Try(() => muted = audio.Outputs().Any(d => d.Id == old.Id) && audio.IsMuted(old.Id));
         KeepVolumes();
-        state.PreferredOutputId = deviceId;
         store.Save(state);
         headphones = device;
         LoadVolumes();
@@ -95,8 +107,61 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
             connected = false;
             Simple = deviceId == state.SinkId;
             if (Simple) PlayStraight(muted); else { Try(() => audio.SetMuted(deviceId, muted)); PlayMixed(deviceId); }
+            log("output " + device.Name);
         }
-        Refresh();
+    }
+
+    const int Settled = 3;
+    readonly Dictionary<string, int> seen = [];
+    readonly HashSet<string> arrived = [];
+
+    OutputPlan Plan(IReadOnlyList<OutputDevice> outputs)
+    {
+        var ranked = outputs.OrderBy(Rank).ToList();
+        return DevicePicker.Pick(ranked, audio.DefaultOutputId(), Best(ranked)?.Id, state.LastSinkId);
+    }
+    int Rank(OutputDevice d) => state.OutputOrder.FindIndex(o => o.Id == d.Id) is >= 0 and var i ? i : int.MaxValue;
+    OutputDevice? Best(IEnumerable<OutputDevice> outputs) => outputs.Where(d => !DevicePicker.IsCallMode(d.Name)).MinBy(Rank);
+
+    /// <summary>New outputs go to the end. The first time, the one in use comes first.</summary>
+    void UpdateOrder(IReadOnlyList<OutputDevice> outputs)
+    {
+        var fresh = outputs.Where(d => !DevicePicker.IsCallMode(d.Name) && state.OutputOrder.All(o => o.Id != d.Id)).ToList();
+        if (fresh.Count == 0) return;
+        if (state.OutputOrder.Count == 0)
+        {
+            string? usual = audio.DefaultOutputId();
+            fresh = [.. fresh.OrderBy(d => d.Id == state.PreferredOutputId ? 0 : d.Id == usual ? 1 : 2)];
+        }
+        state.OutputOrder = [.. state.OutputOrder, .. fresh];
+        store.Save(state);
+    }
+
+    /// <summary>Makes an output more wanted than the one above it, then uses the most wanted one.</summary>
+    public void RaiseOutput(string deviceId)
+    {
+        var order = state.OutputOrder.ToList();
+        int i = order.FindIndex(d => d.Id == deviceId);
+        if (i < 1) return;
+        (order[i - 1], order[i]) = (order[i], order[i - 1]);
+        state.OutputOrder = order;
+        store.Save(state);
+        if (IsOn && Best(audio.Outputs()) is { } best) UseOutput(best.Id);
+    }
+
+    /// <summary>Leaves an output that is gone, and goes to a more wanted one once it has been back for a moment.</summary>
+    void FollowOrder(IReadOnlyList<OutputDevice> outputs)
+    {
+        foreach (var id in seen.Keys.Where(id => outputs.All(d => d.Id != id)).ToList()) { seen.Remove(id); arrived.Remove(id); }
+        foreach (var d in outputs) if ((seen[d.Id] = seen.GetValueOrDefault(d.Id) + 1) == Settled) arrived.Add(d.Id);
+        if (headphones is not { } current) return;
+        bool gone = outputs.All(d => d.Id != current.Id);
+        var next = Best(gone ? outputs : outputs.Where(d => arrived.Contains(d.Id) && Rank(d) < Rank(current)));
+        if (next is null) return;
+        // Windows may still be moving its default. Muting the sink now would silence programs that are left alone.
+        if (!gone && next.Id != state.SinkId && audio.DefaultOutputId() == state.SinkId) return;
+        arrived.Clear();
+        SwitchTo(next);
     }
 
     /// <summary>Notes the channel volumes as those of the current output.</summary>
@@ -114,6 +179,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
 
     void PlayMixed(string deviceId)
     {
+        state.LastSinkId = state.SinkId;
         // Silence the sink before the volumes go back up.
         audio.SetMuted(state.SinkId!, true);
         RestoreLevels(audio.Sessions());
@@ -195,7 +261,18 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     public void Refresh()
     {
         var outputs = audio.Outputs();
+        UpdateOrder(outputs);
         if (IsOn && outputs.All(d => d.Id != state.SinkId)) { Stop(EngineStatus.SinkLost); return; }
+        if (IsOn) FollowOrder(outputs);
+        // Started while the usual sink was missing or still the Windows default: take the better setup now.
+        if (IsOn && Simple && state.LastSinkId is { } usual && usual != state.SinkId && outputs.Any(d => d.Id == usual) && audio.DefaultOutputId() != usual)
+        {
+            Stop(EngineStatus.Off);
+            Start();
+            return;
+        }
+        // The user left it on, so it comes back by itself when the outputs allow.
+        if (!IsOn && state.On && offReason is (EngineStatus.SinkLost or EngineStatus.NeedsSecondOutput or EngineStatus.NoHeadphones) && Plan(outputs).Sink is not null) { Start(); return; }
         if (!IsOn && state.NeedsRestore) RestorePending();
         var programs = new List<ProgramInfo>();
         var all = audio.Sessions();

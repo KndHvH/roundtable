@@ -11,7 +11,8 @@ sealed class FakeAudio : IAudioSystem
     public bool FailPlay, FailRoutes; public Action? OnChange, OnSessions; public Action<bool>? Connected; public int Captures, Plays;
     sealed class End(Action a) : IDisposable { public void Dispose() => a(); }
     public IReadOnlyList<OutputDevice> Outputs() => [.. Devices];
-    public string? DefaultOutputId() => "p";
+    public string? Default = "p";
+    public string? DefaultOutputId() => Default;
     public IReadOnlyList<AudioSession> Sessions() { OnSessions?.Invoke(); return [.. Open]; }
     public string[] GetRoutes(uint pid) => Routes.GetValueOrDefault(pid, ["", "", ""]);
     public bool SetRoutes(uint pid, string[] r) { if (FailRoutes) return false; OnChange?.Invoke(); Routes[pid] = r; return true; }
@@ -73,11 +74,65 @@ public sealed class RestoreTests : IDisposable
         e.Stop(); AssertRestored();
     }
 
-    [Fact] public void Headphones_dropping_keeps_the_engine_on()
+    [Fact] public void Waits_while_the_headphones_do_not_answer()
     {
-        var e = New(); e.Start(); audio.Devices.RemoveAt(0); audio.Connected!(false); e.Refresh();
+        var e = New(); e.Start(); audio.Connected!(false); e.Refresh();
         Assert.True(e.IsOn); Assert.Equal(EngineStatus.WaitingForHeadphones, e.Snapshot.Status);
         audio.Connected!(true); e.Refresh(); Assert.Equal(EngineStatus.Playing, e.Snapshot.Status);
+    }
+
+    readonly OutputDevice phones = new("p", "Headphones"), monitor = new("m", "Monitor");
+    static void Seconds(MixerEngine e, int n) { for (int i = 0; i < n; i++) e.Refresh(); }
+
+    [Fact] public void Falls_to_the_next_output_and_comes_back()
+    {
+        audio.Open = [new(7, "firefox", null, "m", true)]; var e = New(); e.Start();
+        audio.Devices.Remove(phones); audio.Default = "m"; e.Refresh();
+        Assert.Equal(monitor, e.Snapshot.Headphones); Assert.Equal(EngineStatus.Playing, e.Snapshot.Status); Assert.False(audio.Muted["m"]); Assert.Equal(1, audio.Captures);
+        audio.Devices.Add(phones); Seconds(e, 5); Assert.Equal(monitor, e.Snapshot.Headphones); // Windows has not moved its default yet
+        audio.Default = "p"; e.Refresh();
+        Assert.Equal(phones, e.Snapshot.Headphones); Assert.True(audio.Muted["m"]);
+        e.Stop(); AssertRestored();
+    }
+
+    [Fact] public void A_flickering_output_is_not_followed()
+    {
+        var e = New(); e.Start(); audio.Devices.Remove(phones); e.Refresh();
+        for (int i = 0; i < 5; i++) { audio.Devices.Add(phones); Seconds(e, 2); audio.Devices.Remove(phones); e.Refresh(); }
+        Assert.Equal(monitor, e.Snapshot.Headphones);
+    }
+
+    [Fact] public void A_choice_made_by_hand_stays() { var e = New(); e.Start(); e.UseOutput("m"); Seconds(e, 10); Assert.Equal(monitor, e.Snapshot.Headphones); }
+
+    [Fact] public void A_less_wanted_output_does_not_take_over()
+    {
+        var e = New(); e.Start(); audio.Devices.Insert(0, new("s", "Speakers")); audio.Muted["s"] = false; Seconds(e, 10);
+        Assert.Equal(phones, e.Snapshot.Headphones); Assert.Equal(["p", "m", "s"], e.State.OutputOrder.Select(d => d.Id));
+        e.RaiseOutput("s"); e.RaiseOutput("s"); Assert.Equal("s", e.Snapshot.Headphones!.Id); Assert.Equal(["s", "p", "m"], Store.Load().OutputOrder.Select(d => d.Id));
+        audio.Devices.RemoveAll(d => d.Id == "s"); e.Refresh(); Assert.Equal(phones, e.Snapshot.Headphones);
+    }
+
+    [Fact] public void Starts_on_the_usual_sink_until_the_headphones_connect()
+    {
+        var first = New(); first.Start(); first.Stop();
+        audio.Devices.Remove(phones); audio.Default = "m"; var e = New(); e.State.On = true; e.Start();
+        Assert.True(e.IsOn); Assert.Equal(monitor, e.Snapshot.Headphones);
+        audio.Devices.Add(phones); audio.Default = "p"; Seconds(e, 4);
+        Assert.Equal(phones, e.Snapshot.Headphones); Assert.False(e.Simple); Assert.True(audio.Muted["m"]);
+    }
+
+    [Fact] public void Comes_back_after_the_monitor_was_off()
+    {
+        var e = New(); e.State.On = true; e.Start(); audio.Devices.Remove(monitor); Seconds(e, 3);
+        Assert.False(e.IsOn); Assert.Equal(EngineStatus.SinkLost, e.Snapshot.Status);
+        audio.Devices.Add(monitor); e.Refresh(); Assert.True(e.IsOn); Assert.Equal(phones, e.Snapshot.Headphones); Assert.False(e.Simple);
+        e.Stop(); e.State.On = false; Seconds(e, 3); Assert.False(e.IsOn); AssertRestored();
+    }
+
+    [Fact] public void Moves_to_the_usual_sink_when_it_was_the_default_at_first()
+    {
+        var first = New(); first.Start(); first.Stop(); audio.Default = "m"; var e = New(); e.Start(); Assert.True(e.Simple);
+        audio.Default = "p"; e.Refresh(); Assert.False(e.Simple); Assert.True(audio.Muted["m"]); e.Stop(); AssertRestored();
     }
 
     [Fact] public void Closed_program_is_restored_when_it_comes_back()
@@ -125,7 +180,7 @@ public sealed class RestoreTests : IDisposable
 
     [Fact] public void Switching_headphones_keeps_captures()
     {
-        audio.Devices.Add(new("s", "Speakers")); var e = New(); e.Start();
+        audio.Devices.Insert(1, new("s", "Speakers")); var e = New(); e.Start();
         e.UseOutput("s"); Assert.Equal("s", e.Snapshot.Headphones!.Id); Assert.Equal(1, audio.Captures); Assert.Equal(1, audio.Plays);
     }
 
@@ -154,7 +209,7 @@ public sealed class RestoreTests : IDisposable
         media.Volume = .9f; media.Muted = false; e.UseOutput("m");
         Assert.Equal(.2f, media.Volume); Assert.False(media.Muted); Assert.Equal(.8f * .04f, audio.Open[0].Volume, 3);
         e.KeepVolumes(); e.Save(); e.Stop();
-        var again = New(); again.Start(); Assert.Equal(.2f, again.Mixer[ChannelId.Media].Volume); again.UseOutput("p"); Assert.Equal(.9f, again.Mixer[ChannelId.Media].Volume);
+        var again = New(); again.Start(); Assert.Equal(.9f, again.Mixer[ChannelId.Media].Volume); again.UseOutput("m"); Assert.Equal(.2f, again.Mixer[ChannelId.Media].Volume);
     }
 
     [Fact] public void Muting_the_whole_output_follows_the_switch()
@@ -173,6 +228,6 @@ public sealed class RestoreTests : IDisposable
 
     [Fact] public void Stopping_on_the_monitor_restores_volumes() { OnMonitor().Stop(); Assert.Equal(.8f, audio.Open[0].Volume); AssertRestored(); }
     [Fact] public void A_kill_on_the_monitor_restores_volumes() { OnMonitor(); audio.Captures = audio.Plays = 0; Assert.True(New().RestorePending()); Assert.Equal(.8f, audio.Open[0].Volume); AssertRestored(); }
-    [Fact] public void Starts_again_on_the_monitor() { var e = OnMonitor(); e.Stop(); e.Start(); Assert.True(e.Simple); Assert.False(audio.Muted["m"]); Assert.Equal(.2f, audio.Open[0].Volume, 3); e.Stop(); AssertRestored(); }
+    [Fact] public void Starts_again_on_the_monitor() { var e = OnMonitor(); e.Stop(); e.RaiseOutput("m"); e.Start(); Assert.True(e.Simple); Assert.False(audio.Muted["m"]); Assert.Equal(.2f, audio.Open[0].Volume, 3); e.Stop(); AssertRestored(); }
     [Fact] public void Leaving_a_program_alone_on_the_monitor_gives_its_volume_back() { var e = OnMonitor(); e.Assign("firefox", null); Assert.Equal(.8f, audio.Open[0].Volume); }
 }

@@ -3,11 +3,11 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace Mesa.Core;
 
-/// <param name="Name">start, stop, quit, volume, mute, assign, output, eq, noise, micmute, bind, resetkeys, pausekeys or rate. No channel means the volume of the headphones themselves.</param>
+/// <param name="Name">start, stop, quit, volume, mute, assign, output, outputup, autostart, eq, noise, micmute, bind, resetkeys, pausekeys or rate. No channel means the volume of the headphones themselves.</param>
 public record Command(string Name, ChannelId? Channel = null, float Value = 0, string? Text = null, float[]? Gains = null, string? Target = null);
 public record ChannelView(ChannelId Id, float Volume, bool Muted, float Level, float[] Gains, float Noise = 0, bool NoiseFailed = false);
 public record EngineView(EngineStatus Status, bool On, OutputDevice? Headphones, IReadOnlyList<OutputDevice> Outputs, IReadOnlyList<ProgramInfo> Programs,
-    ChannelView[] Channels, float Master, bool MasterMuted, string? Mic, bool MicMuted, string[] BusyKeys, Dictionary<string, string> Keys, string KeyNote, bool Simple = false);
+    ChannelView[] Channels, float Master, bool MasterMuted, string? Mic, bool MicMuted, string[] BusyKeys, Dictionary<string, string> Keys, string KeyNote, bool Simple = false, IReadOnlyList<OutputDevice>? Order = null, bool Autostart = false);
 
 public static class Wire
 {

@@ -49,6 +49,8 @@ Jogo, Conversa e Mídia. O microfone é só um botão de mudo no topo. A bola de
 ### Saídas
 Trocar para a saída usada como passagem (o monitor) toca os programas direto nela, com volume e mudo apenas. Cada saída lembra os volumes dos canais; os mudos valem para todas.
 
+As saídas têm ordem de prioridade. Se a atual cair, o som vai para a próxima; quando uma mais importante volta e fica estável por uns 3 segundos, o som volta para ela. Uma troca manual vale até algo conectar ou desconectar. O Mesa pode abrir com o Windows, sem janela, para o usuário atual.
+
 ### Atalhos globais
 Uma tecla por canal: Jogo = Ctrl, Conversa = Shift, Mídia = Alt, Microfone = Ctrl + Shift. Geral não tem atalho: é o volume do Windows, já controlado pelo teclado. Três comandos para todos: F6 mudo, F7 abaixa, F8 aumenta. Tudo editável. Canais podem dividir a mesma tecla e mudam juntos; dois comandos não podem, então trocam de lugar. Alt + seta para a direita troca a saída. Microfone vale no Windows inteiro.
 

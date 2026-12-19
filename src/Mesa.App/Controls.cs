@@ -35,7 +35,7 @@ sealed class Bar(Brush fill, Brush track, string name) : FrameworkElement
         if (!IsEnabled) d.PushOpacity(.4);
         d.DrawRoundedRectangle(track, null, new(9, y - 3, Math.Max(0, ActualWidth - 18), 6), 3, 3);
         d.DrawRoundedRectangle(fill, null, new(9, y - 3, x - 9, 6), 3, 3);
-        d.DrawEllipse(fill, IsKeyboardFocused ? new(Brushes.White, 3) : null, new(x, y), 9, 9);
+        d.DrawEllipse(fill, IsKeyboardFocused ? new(Look.Text, 3) : null, new(x, y), 9, 9);
         if (!IsEnabled) d.Pop();
     }
 }

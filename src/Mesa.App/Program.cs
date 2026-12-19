@@ -23,7 +23,9 @@ static class Program
         if (args is ["--fps", var report]) { Fps(report); return; }
         if (args is ["--clipview", var clip, var png]) { ClipTest(clip, png); return; }
         if (args is ["--export", var source, var folder]) { ExportTest(source, folder); return; }
+        if (args is ["--themes", var switched]) { ThemeTest(switched); return; }
         if (args is ["--drag", var result]) { DragTest(result); return; }
+        if (args is ["--shot", var themed, var page, var theme]) { Look.Use(Themes.All[int.Parse(theme)]); Shot(themed, int.Parse(page)); return; }
         if (args is ["--shot", var file, var tab]) { Shot(file, int.Parse(tab)); return; }
 #endif
         using var one = new Mutex(true, @"Local\MesaWindow", out bool first);
@@ -118,6 +120,26 @@ static class Program
             warm.Start();
             System.Windows.Threading.Dispatcher.PushFrame(frame);
         }
+        System.IO.File.WriteAllLines(file, lines);
+    }
+
+    // Switches through every theme with the window open.
+    static void ThemeTest(string file)
+    {
+        var lines = new List<string>(); var sent = new List<string>();
+        var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", false, null, true, new(true, true, 1));
+        var app = new Application();
+        var w = new MainWindow(() => v, c => { if (c.Name == "theme") sent.Add(c.Name); }) { Left = -4000, Top = 50, Width = 1000, Height = 700, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        int i = 0;
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        t.Tick += (_, _) =>
+        {
+            lines.Add($"{Look.Theme.Name}: room {((System.Windows.Media.SolidColorBrush)w.Background).Color}, {w.Left},{w.Top} {w.ActualWidth}x{w.ActualHeight}, windows {app.Windows.Count}, saved {Themes.Load().Name}");
+            if (++i > 3) { t.Stop(); w.Close(); return; }
+            w = w.ChangeTheme(Themes.All[i % 3])!;
+        };
+        t.Start(); app.Run(w);
+        lines.Add($"told the engine {sent.Count} times");
         System.IO.File.WriteAllLines(file, lines);
     }
 

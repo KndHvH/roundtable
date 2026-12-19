@@ -20,7 +20,7 @@ sealed class MainWindow : Window
     readonly Bar noise = new Bar(Look.Text, Look.Felt2, "Noise filter strength") { MinWidth = 160, Margin = new(12, 0, 0, 0) }.Setup();
     readonly float[] lastNoise = [.8f, .8f, .8f];
     readonly StackPanel programs = new(), effects = new(), order = new() { Margin = new(0, 8, 0, 0) };
-    readonly WrapPanel presets = new() { Margin = new(0, 8, 0, 8) };
+    readonly WrapPanel presets = new() { Margin = new(0, 8, 0, 8) }, themes = new();
     readonly List<(Button Tab, UIElement Page)> tabs = [];
     readonly Dictionary<string, Button> keyButtons = [];
     readonly ClipsView clips;
@@ -61,7 +61,7 @@ sealed class MainWindow : Window
 
         var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 12) };
         var pages = new Grid { MinHeight = 480 };
-        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Outputs", OutputsPage()) })
+        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Settings", SettingsPage()) })
         {
             int index = tabs.Count;
             var b = Look.Button(name, () => OpenTab(index), Brushes.Transparent);
@@ -165,7 +165,7 @@ sealed class MainWindow : Window
         return p;
     }
 
-    StackPanel OutputsPage()
+    StackPanel SettingsPage()
     {
         var p = new StackPanel();
         p.Children.Add(Look.Label("Priority order", 24, null, true));
@@ -175,7 +175,33 @@ sealed class MainWindow : Window
         DockPanel.SetDock(autostart, Dock.Right); row.Children.Add(autostart); row.Children.Add(Look.Label("Start with Windows", 17, null, true));
         p.Children.Add(row);
         p.Children.Add(Look.Label("Starts without a window, just the icon near the clock.", 14, Look.Soft));
+        p.Children.Add(Look.Label("Theme", 17, null, true)); ((FrameworkElement)p.Children[^1]).Margin = new(0, 22, 0, 8);
+        foreach (var t in Themes.All)
+        {
+            bool on = t == Look.Theme;
+            var face = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var hex in new[] { t.Room, t.Game, t.Chat, t.Media }) face.Children.Add(new System.Windows.Shapes.Ellipse { Width = 14, Height = 14, Margin = new(0, 0, 4, 0), Stroke = Look.Edge, StrokeThickness = 1, Fill = (Brush)new BrushConverter().ConvertFromString(hex)! });
+            var name = Look.Label(t.Name, 16, on ? Look.Room : Look.Text); name.Margin = new(6, 0, 0, 0); face.Children.Add(name);
+            var b = Look.Button("", () => ChangeTheme(t), on ? Look.Text : Look.Felt); b.Content = face; b.Margin = new(0, 0, 8, 8);
+            System.Windows.Automation.AutomationProperties.SetName(b, $"Theme {t.Name}" + (on ? ", in use" : ""));
+            themes.Children.Add(b);
+        }
+        p.Children.Add(themes);
         return p;
+    }
+
+    /// <summary>Opens the same window again in the new colours.</summary>
+    public MainWindow? ChangeTheme(Theme t)
+    {
+        if (t == Look.Theme || clips.Exporting) return null;
+        Themes.Save(t); Look.Use(t); send(new("theme"));
+        var at = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        var w = new MainWindow(read, send, forceFront) { WindowStartupLocation = WindowStartupLocation.Manual, Left = at.Left, Top = at.Top, Width = at.Width, Height = at.Height, ShowInTaskbar = ShowInTaskbar, ShowActivated = ShowActivated };
+        w.OpenTab(2); w.table.Choose(table.Selected);
+        w.Show();
+        w.WindowState = WindowState;
+        Close();
+        return w;
     }
     void ShowOrder(EngineView v)
     {
@@ -235,7 +261,7 @@ sealed class MainWindow : Window
         if (view is not { } v) { status.Text = "Starting the sound engine…"; return; }
         status.Text = v.Status switch
         {
-            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reopen the programs with a yellow ring." : v.Simple ? "Only volume and mute work on this output." : "",
+            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reopen the programs marked with a ring." : v.Simple ? "Only volume and mute work on this output." : "",
             EngineStatus.WaitingForHeadphones => "Headphones disconnected. Sound returns when they connect.",
             EngineStatus.NoHeadphones => "No sound output. Connect headphones or speakers.",
             EngineStatus.NeedsSecondOutput => "A second active output is needed, such as the monitor's sound. Enable it in Windows Settings, Sound.",
@@ -246,6 +272,7 @@ sealed class MainWindow : Window
         power.Content = v.On ? "Turn off" : "Turn on";
         output.Content = v.Headphones is { } h ? "Sound on " + h.Name : "Choose output";
         ShowKeys();
+        themes.IsEnabled = !clips.Exporting; // a new window would cancel it
         ShowOrder(v);
         clips.Show(v, Pretty(v.Keys.GetValueOrDefault("Clip", "")));
         int s = table.Selected;

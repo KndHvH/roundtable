@@ -42,6 +42,6 @@ sealed class EqView : FrameworkElement
             c.LineTo(new(ActualWidth, Y(gains[4])), true, true);
         }
         d.DrawGeometry(null, new(color, 5), g);
-        for (int i = 0; i < 5; i++) d.DrawEllipse(color, new(IsKeyboardFocused && i == at ? Brushes.White : Look.Room, 4), new(X(i), Y(gains[i])), 11, 11);
+        for (int i = 0; i < 5; i++) d.DrawEllipse(color, new(IsKeyboardFocused && i == at ? Look.Text : Look.Room, 4), new(X(i), Y(gains[i])), 11, 11);
     }
 }

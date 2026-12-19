@@ -8,8 +8,14 @@ namespace Mesa.Engine;
 /// <summary>Runs the engine: every change goes through one queue, handled on one thread.</summary>
 sealed class Host(string statePath)
 {
-    static readonly Color[] Colors = [.. new[] { "#ff8438", "#a8dcff", "#ffd447" }.Select(ColorTranslator.FromHtml)];
-    static readonly Color Pink = ColorTranslator.FromHtml("#ff9fc6"), Plum = ColorTranslator.FromHtml("#5b2150");
+    static Color[] Colors = [];
+    static Color Pink, Plum;
+    static void UseTheme()
+    {
+        var t = Themes.Load();
+        Colors = [.. new[] { t.Game, t.Chat, t.Media }.Select(ColorTranslator.FromHtml)];
+        Pink = ColorTranslator.FromHtml(t.Accent); Plum = ColorTranslator.FromHtml(t.Edge);
+    }
     static readonly string[] Names = ["Game", "Chat", "Media"];
     readonly BlockingCollection<Action> queue = [];
     readonly Log log = new(statePath);
@@ -28,6 +34,7 @@ sealed class Host(string statePath)
     {
         using var one = new Mutex(true, @"Local\MesaEngine", out bool first);
         if (!first) return 3;
+        UseTheme();
         audio = new(log.Write);
         recorder = new(statePath, log.Write);
         engine = new(audio, new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
@@ -112,13 +119,12 @@ sealed class Host(string statePath)
         if (!engine.State.Clips) { desktop?.Say("Clips are off", Plum); return; }
         bool taken = recorder.Save((file, why) => queue.Add(() =>
         {
-            if (file is null) { desktop?.Say(why, Plum); return; }
-            clipsSaved++;
-            desktop?.Say("Clip saved", Pink);
+            // The sound already told that it was clipped, so only a failure is worth a notice.
+            if (file is null) desktop?.Say(why, Plum); else clipsSaved++;
         }));
         if (!taken) return;
         Chime.Play(OutputId, log.Write);
-        desktop?.Say($"Clipped, plus the next {Recorder.After} seconds", Pink);
+        desktop?.Say("Clipped", Pink);
     }
     readonly Stopwatch sinceLaunch = Stopwatch.StartNew();
     void Poll()
@@ -179,6 +185,7 @@ sealed class Host(string statePath)
     {
         switch (c.Name)
         {
+            case "theme": UseTheme(); desktop?.UseTheme(); return;
             case "rate": pipe?.SetRate(c.Value); return;
             case "pausekeys": PauseKeys(c.Value > 0); return;
             case "bind": Bind(c.Target, c.Text ?? ""); return;

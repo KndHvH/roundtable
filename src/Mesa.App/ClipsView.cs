@@ -31,6 +31,7 @@ sealed class ClipsView : Grid, IDisposable
     bool playing, surely;
     int height = 1440, opening;
     long corrected;
+    public bool Exporting => exporting is not null;
     public bool Ready => sound is not null && video.NaturalDuration.HasTimeSpan;
 
     public ClipsView(Action<Command> send)

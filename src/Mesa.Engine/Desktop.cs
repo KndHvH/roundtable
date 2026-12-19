@@ -57,6 +57,7 @@ sealed class Desktop : Form
         base.WndProc(ref m);
     }
     public void Say(string text, Color color) { if (IsHandleCreated) BeginInvoke(() => notice.Say(text, color)); }
+    public void UseTheme() { if (IsHandleCreated) BeginInvoke(notice.UseTheme); }
     public void End() => BeginInvoke(() =>
     {
         tray.Visible = false;
@@ -78,9 +79,10 @@ sealed class Desktop : Form
         public Notice()
         {
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; DoubleBuffered = true;
-            BackColor = ColorTranslator.FromHtml("#fdeef7"); ForeColor = ColorTranslator.FromHtml("#2a0b24");
+            UseTheme();
             hide.Tick += (_, _) => { hide.Stop(); Hide(); };
         }
+        public void UseTheme() { var t = Themes.Load(); BackColor = ColorTranslator.FromHtml(t.Text); ForeColor = ColorTranslator.FromHtml(t.Room); }
         protected override bool ShowWithoutActivation => true;
         // Topmost, click-through, never focused: it must not disturb a game.
         protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x8; return p; } }

@@ -13,7 +13,7 @@ sealed class TableView : FrameworkElement
     static readonly Point Centre = new(300, 296);
     static readonly double[] Angles = [210, 330, 90];
     static readonly (double R, double Turn)[] Slots = [(238, -30), (238, 30), (165, -38), (165, 38), (238, -50), (238, 50)];
-    static readonly Brush[] Track = [.. Look.Channel.Select(b => Tint(b, .3))], Calm = [.. Look.Channel.Select(b => Tint(b, .13))], Chosen = [.. Look.Channel.Select(b => Tint(b, .24))], Target = [.. Look.Channel.Select(b => Tint(b, .45))];
+    readonly Brush[] Track = [.. Look.Channel.Select(b => Tint(b, .3))], Calm = [.. Look.Channel.Select(b => Tint(b, .13))], Chosen = [.. Look.Channel.Select(b => Tint(b, .24))], Target = [.. Look.Channel.Select(b => Tint(b, .45))];
     static readonly Geometry[] Wedges = [.. Angles.Select(Wedge)];
     readonly float[] shown = new float[3], target = new float[3], levels = new float[3];
     readonly List<(ProgramInfo Program, Point At)> chips = [];
@@ -94,7 +94,7 @@ sealed class TableView : FrameworkElement
     /// <summary>Only the rings change on most frames, so they are drawn apart from the rest.</summary>
     public sealed class RingLayer(TableView table) : FrameworkElement
     {
-        static readonly Pen[] Pens = [.. Look.Channel.Select(b => { var p = new Pen(b, 2); p.Freeze(); return p; })];
+        readonly Pen[] Pens = [.. Look.Channel.Select(b => { var p = new Pen(b, 2); p.Freeze(); return p; })];
         public int Frames { get; private set; }
         protected override void OnRender(DrawingContext d)
         {
@@ -105,6 +105,8 @@ sealed class TableView : FrameworkElement
         }
     }
 
+    /// <summary>Selects without telling anyone.</summary>
+    public void Choose(int i) { Selected = i; InvalidateVisual(); }
     void Select(int i) { if (Selected == i) return; Selected = i; SelectionChanged?.Invoke(); InvalidateVisual(); }
     void SetVolume(int i, double v)
     {
@@ -198,7 +200,7 @@ sealed class TableView : FrameworkElement
             d.DrawLine(new(Track[i], 10) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Polar(Angles[i], TableGeometry.Near), Polar(Angles[i], TableGeometry.Far));
             d.DrawLine(new(Look.Channel[i], 10) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Polar(Angles[i], TableGeometry.Near), p);
             bool muted = MutedOf(i);
-            d.DrawEllipse(muted ? Look.Room : Look.Channel[i], new(i == Selected ? Brushes.White : Look.Channel[i], i == Selected && IsKeyboardFocused ? 5 : 3), p, Ball, Ball);
+            d.DrawEllipse(muted ? Look.Room : Look.Channel[i], new(i == Selected ? Look.Text : Look.Channel[i], i == Selected && IsKeyboardFocused ? 5 : 3), p, Ball, Ball);
             var ink = muted ? Look.Text : Look.Room;
             Write(d, Look.Names[i], 14, ink, p + new Vector(0, -10));
             Write(d, muted ? "muted" : $"{shown[i] * 100:F0}", 19, ink, p + new Vector(0, 10));

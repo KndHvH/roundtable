@@ -17,6 +17,8 @@ public sealed class MesaState
     public bool On { get; set; }
     /// <summary>Shortcuts the user changed. Empty until the first change.</summary>
     public Dictionary<string, string> Keys { get; set; } = [];
+    /// <summary>Channel volumes of each output. Mutes are shared by all of them.</summary>
+    public Dictionary<string, Dictionary<ChannelId, float>> OutputVolumes { get; set; } = [];
     public Dictionary<ChannelId, SavedChannel> Channels { get; set; } = [];
 
     [System.Text.Json.Serialization.JsonIgnore]

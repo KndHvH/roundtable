@@ -102,6 +102,7 @@ sealed class Host(string statePath)
 
     void SaveLevels()
     {
+        engine.KeepVolumes();
         foreach (var id in Enum.GetValues<ChannelId>()) engine.State.Channels[id] = new(engine.Mixer[id].Volume, engine.Mixer[id].Muted, GainsOf(id), noise.GetValueOrDefault(id));
         engine.Save();
     }

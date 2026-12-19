@@ -146,6 +146,24 @@ public sealed class RestoreTests : IDisposable
         e.Stop(); AssertRestored();
     }
 
+    [Fact] public void Each_output_remembers_its_volumes_but_mutes_are_shared()
+    {
+        var e = OnMonitor(); var media = e.Mixer[ChannelId.Media]; // both at .5 so far
+        media.Volume = .2f; media.Muted = true; e.UseOutput("p");
+        Assert.Equal(.5f, media.Volume); Assert.True(media.Muted);
+        media.Volume = .9f; media.Muted = false; e.UseOutput("m");
+        Assert.Equal(.2f, media.Volume); Assert.False(media.Muted); Assert.Equal(.8f * .04f, audio.Open[0].Volume, 3);
+        e.KeepVolumes(); e.Save(); e.Stop();
+        var again = New(); again.Start(); Assert.Equal(.2f, again.Mixer[ChannelId.Media].Volume); again.UseOutput("p"); Assert.Equal(.9f, again.Mixer[ChannelId.Media].Volume);
+    }
+
+    [Fact] public void Muting_the_whole_output_follows_the_switch()
+    {
+        var e = New(); e.Start(); audio.Muted["p"] = true;
+        e.UseOutput("m"); Assert.True(audio.Muted["m"]);
+        audio.Muted["m"] = false; e.UseOutput("p"); Assert.False(audio.Muted["p"]); Assert.True(audio.Muted["m"]);
+    }
+
     [Fact] public void Monitor_is_never_loud_before_the_volume_is_set()
     {
         audio.Open = [new(7, "firefox", null, "m", true)]; var e = New(); e.Start(); e.Mixer[ChannelId.Media].Volume = .1f;

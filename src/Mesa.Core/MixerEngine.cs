@@ -47,6 +47,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
             store.Save(state);
             IsOn = true;
             Simple = plan.Simple;
+            LoadVolumes();
             if (Simple) PlayStraight(); else PlayMixed(plan.Headphones.Id);
             log($"on, sink {plan.Sink.Name}");
             Refresh();
@@ -80,18 +81,35 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     {
         var device = audio.Outputs().FirstOrDefault(d => d.Id == deviceId);
         if (device is null || DevicePicker.IsCallMode(device.Name) || (IsOn && deviceId == headphones?.Id)) return;
+        bool muted = false;
+        if (IsOn && headphones is { } old) Try(() => muted = audio.Outputs().Any(d => d.Id == old.Id) && audio.IsMuted(old.Id));
+        KeepVolumes();
         state.PreferredOutputId = deviceId;
         store.Save(state);
         headphones = device;
+        LoadVolumes();
         if (IsOn)
         {
             player?.Dispose();
             player = null;
             connected = false;
             Simple = deviceId == state.SinkId;
-            if (Simple) PlayStraight(); else PlayMixed(deviceId);
+            if (Simple) PlayStraight(muted); else { Try(() => audio.SetMuted(deviceId, muted)); PlayMixed(deviceId); }
         }
         Refresh();
+    }
+
+    /// <summary>Notes the channel volumes as those of the current output.</summary>
+    public void KeepVolumes()
+    {
+        if (headphones is { } h) state.OutputVolumes[h.Id] = Enum.GetValues<ChannelId>().ToDictionary(id => id, id => Mixer[id].Volume);
+    }
+
+    // An output used for the first time starts with the volumes of the one before it.
+    void LoadVolumes()
+    {
+        if (headphones is { } h && state.OutputVolumes.TryGetValue(h.Id, out var volumes))
+            foreach (var (id, volume) in volumes) Mixer[id].Volume = volume;
     }
 
     void PlayMixed(string deviceId)
@@ -102,10 +120,10 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         player = audio.Play(deviceId, Mixer, c => connected = c);
     }
 
-    void PlayStraight()
+    void PlayStraight(bool muted = false)
     {
         ApplyLevels();
-        audio.SetMuted(state.SinkId!, false);
+        audio.SetMuted(state.SinkId!, muted);
     }
 
     /// <summary>In simple mode, gives each program the volume of its channel. Does nothing otherwise.</summary>

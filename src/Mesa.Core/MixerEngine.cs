@@ -24,6 +24,8 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     public bool IsOn { get; private set; }
     /// <summary>Another Windows user is in front. Only the one in front mixes, as they share the same devices.</summary>
     public bool Away { get; private set; }
+    /// <summary>Cannot run without an output or the cable, and starts by itself when they appear.</summary>
+    public bool Waiting => !IsOn && offReason is (EngineStatus.NeedsCable or EngineStatus.NoHeadphones);
     public bool NeedsRestore => state.NeedsRestore;
     public MesaState State => state;
     public void Save() => store.Save(state);
@@ -52,6 +54,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         if (headphones is null || cable is null)
         {
             offReason = headphones is null ? EngineStatus.NoHeadphones : EngineStatus.NeedsCable;
+            log($"cannot start, {offReason}. Windows shows {outputs.Count} outputs");
             Refresh();
             return;
         }
@@ -238,10 +241,10 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         if (Away) { RestorePending(); return; }
         var outputs = audio.Outputs();
         UpdateOrder(outputs);
-        if (IsOn && outputs.All(d => d.Id != cable?.Id)) { Stop(EngineStatus.NeedsCable); return; }
+        if (IsOn && outputs.All(d => d.Id != cable?.Id)) { Stop(Best(outputs) is null ? EngineStatus.NoHeadphones : EngineStatus.NeedsCable); return; }
         if (IsOn) FollowOrder(outputs);
         // The user left it on, so it comes back by itself when the outputs allow.
-        if (!IsOn && state.On && offReason is (EngineStatus.NeedsCable or EngineStatus.NoHeadphones) && Best(outputs) is not null && DevicePicker.Cable(outputs) is not null) { Start(); return; }
+        if (Waiting && state.On && Best(outputs) is not null && DevicePicker.Cable(outputs) is not null) { Start(); return; }
         if (!IsOn && state.NeedsRestore) RestorePending(); else if (state.SinkId is not null || state.PreviousLevels.Count > 0) RestoreOld();
         var programs = new List<ProgramInfo>();
         var all = audio.Sessions();

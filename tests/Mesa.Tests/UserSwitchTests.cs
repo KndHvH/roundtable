@@ -28,4 +28,16 @@ public sealed class UserSwitchTests : IDisposable
         var c = audio.Devices[2]; audio.Devices.Remove(c); var e = New(); e.State.On = true; e.Start(); e.SetHere(false);
         audio.Devices.Add(c); e.Refresh(); Assert.False(e.IsOn); e.SetHere(true); Assert.True(e.IsOn);
     }
+    [Fact] public void Without_any_output_it_waits_and_then_starts_by_itself()
+    {
+        var all = audio.Devices.ToList(); var e = New(); e.State.On = true; e.Start(); Assert.False(e.Waiting);
+        audio.Devices.Clear(); e.Refresh();
+        Assert.Equal(EngineStatus.NoHeadphones, e.Snapshot.Status); Assert.True(e.Waiting);
+        e.Start(); Assert.True(e.Waiting);
+        audio.Devices.AddRange(all); e.Refresh(); Assert.True(e.IsOn); Assert.False(e.Waiting);
+    }
+    [Fact] public void Started_behind_another_user_it_touches_nothing()
+    {
+        var e = New(); e.State.On = true; e.SetHere(false); e.Start(); Assert.Empty(audio.Captured); Assert.False(e.IsOn); e.SetHere(true); Assert.True(e.IsOn);
+    }
 }

@@ -5,6 +5,8 @@ namespace Mesa.Core.Clips;
 public static class ClipLevels
 {
     const double Range = 45; // decibels below the loudest moment that still show
+    /// <summary>A level as it is drawn after the channel's volume.</summary>
+    public static float At(float level, float gain) => level <= 0 || gain <= 0 ? 0 : (float)Math.Clamp(level + 20 * Math.Log10(gain) / Range, 0, 1);
     /// <param name="tracks">16 bit stereo. Read from the start to the end.</param>
     /// <returns>For each track, values from 0 to 1 relative to the loudest moment of the clip. Empty when the track is silent.</returns>
     public static float[][] Of(IReadOnlyList<Stream> tracks, int parts)

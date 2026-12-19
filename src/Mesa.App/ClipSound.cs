@@ -19,6 +19,11 @@ sealed class ClipSound : IWaveProvider, IDisposable
     WasapiOut? output;
     long frame;
     public bool[] Heard { get; }
+    /// <summary>Slider position of each channel. See <see cref="ClipVolume"/>.</summary>
+    public double[] Volume { get; }
+    public float[] Gains => [.. Volume.Select(ClipVolume.Gain)];
+    readonly float[] playing;
+    readonly Mesa.Core.Audio.Limiter limiter = new();
     /// <summary>How loud each channel is along the clip. Empty for a silent one.</summary>
     public float[][] Levels { get; }
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
@@ -28,6 +33,7 @@ sealed class ClipSound : IWaveProvider, IDisposable
     {
         Heard = [.. Enumerable.Repeat(true, Math.Min(4, Ffmpeg.SoundTracks(clip)))];
         if (Heard.Length == 0) throw new IOException("no sound");
+        Volume = [.. Heard.Select(_ => ClipVolume.Normal)]; playing = new float[Heard.Length];
         Directory.CreateDirectory(folder);
         string[] files = [.. Enumerable.Range(0, Heard.Length).Select(i => Path.Combine(folder, i + ".raw"))];
         using (var p = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", clip, .. files.SelectMany((f, i) => new[] { "-map", $"0:a:{i}", "-f", "s16le", "-ar", "48000", "-ac", "2", f })]))
@@ -66,16 +72,20 @@ sealed class ClipSound : IWaveProvider, IDisposable
         lock (gate)
         {
             for (int c = 0; c < tracks.Length; c++)
+            {
+                float gain = Heard[c] ? ClipVolume.Gain(Volume[c]) : 0;
                 for (int done = 0; done < mix.Length;)
                 {
                     int n = tracks[c].ReadAtLeast(buffer.AsSpan(0, Math.Min(buffer.Length, (mix.Length - done) * 2)), Math.Min(buffer.Length, (mix.Length - done) * 2), false) / 2;
                     if (n == 0) break;
-                    if (Heard[c]) { var s = MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, n * 2)); for (int i = 0; i < n; i++) mix[done + i] += s[i] / 32768f; }
+                    ClipVolume.Add(mix[done..], MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, n * 2)), playing[c], gain);
+                    playing[c] = gain;
                     done += n;
                 }
+            }
             frame += mix.Length / 2;
         }
-        for (int i = 0; i < mix.Length; i++) mix[i] = Math.Clamp(mix[i], -1, 1);
+        limiter.Process(mix);
         return count;
     }
     public void Dispose()

@@ -1,3 +1,4 @@
+using Mesa.Core.Clips;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -7,7 +8,7 @@ namespace Mesa.App;
 sealed class TimeLine : FrameworkElement
 {
     public const double Side = 14, Top = 12, Lane = 26;
-    readonly List<(Brush Colour, float[] Levels, bool Heard)> lanes = [];
+    readonly List<(Brush Colour, float[] Levels, float Gain, bool Heard)> lanes = [];
     double length = 1, from, to = 1, at;
     int held; // 1 start, 2 end, 3 position
     public double From => from;
@@ -17,7 +18,7 @@ sealed class TimeLine : FrameworkElement
     public event Action<double>? Seek;
     public TimeLine() { Height = 64; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, "Timeline: arrows move one second, I marks the start, O marks the end"); }
     /// <summary>One lane for each channel with sound. Without any, the bar is plain.</summary>
-    public void Show(IEnumerable<(Brush Colour, float[] Levels, bool Heard)> channels)
+    public void Show(IEnumerable<(Brush Colour, float[] Levels, float Gain, bool Heard)> channels)
     {
         lanes.Clear(); lanes.AddRange(channels);
         Height = lanes.Count < 2 ? 64 : 2 * Top + lanes.Count * Lane;
@@ -71,7 +72,7 @@ sealed class TimeLine : FrameworkElement
         int bars = (int)(wide / 3);
         for (int c = 0; c < lanes.Count; c++)
         {
-            var (colour, levels, heard) = lanes[c];
+            var (colour, levels, gain, heard) = lanes[c];
             double middle = y + lane * (c + .5);
             if (c > 0) d.DrawRectangle(Look.Room, null, new(X(0), y + lane * c - .5, wide, 1));
             // Two shapes in all, what is kept and what is cut, so moving the line stays cheap.
@@ -82,7 +83,7 @@ sealed class TimeLine : FrameworkElement
                     int first = b * levels.Length / bars, last = Math.Max(first + 1, (b + 1) * levels.Length / bars);
                     float v = 0;
                     for (int i = first; i < last; i++) v = Math.Max(v, levels[i]);
-                    double tall = Math.Max(1, v * (lane - 5)), x = X(0) + b * 3, t = T(x + 1);
+                    double tall = Math.Max(1, ClipLevels.At(v, gain) * (lane - 5)), x = X(0) + b * 3, t = T(x + 1);
                     var g = t >= from && t <= to ? k : o;
                     g.BeginFigure(new(x, middle - tall / 2), true, true);
                     g.PolyLineTo([new(x + 2, middle - tall / 2), new(x + 2, middle + tall / 2), new(x, middle + tall / 2)], false, false);

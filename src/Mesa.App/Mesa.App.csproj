@@ -13,6 +13,7 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="..\..\third_party\ffmpeg\ffmpeg.exe" Link="ffmpeg.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\third_party\ffmpeg\ffmpeg.exe')" />
     <ProjectReference Include="..\Mesa.Core\Mesa.Core.csproj" />
     <ProjectReference Include="..\Mesa.Engine\Mesa.Engine.csproj" />
   </ItemGroup>

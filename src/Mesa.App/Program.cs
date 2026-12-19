@@ -18,6 +18,8 @@ static class Program
     {
 #if DEBUG
         if (args is ["--fps", var report]) { Fps(report); return; }
+        if (args is ["--clipview", var clip, var png]) { ClipTest(clip, png); return; }
+        if (args is ["--export", var source, var folder]) { ExportTest(source, folder); return; }
         if (args is ["--drag", var result]) { DragTest(result); return; }
         if (args is ["--shot", var file, var tab]) { Shot(file, int.Parse(tab)); return; }
 #endif
@@ -28,6 +30,42 @@ static class Program
         new Application().Run(new MainWindow(() => client.Latest, client.Send));
     }
 #if DEBUG
+    // Opens a clip, plays it silently for a few seconds, and draws the window. Reports how far picture and sound are apart.
+    static void ClipTest(string clip, string png)
+    {
+        var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", false, null, true, new(true, true, 1));
+        var app = new Application(); var lines = new List<string>(); int ticks = 0;
+        var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        var view = w.OpenClips(true); view.Quiet(); w.Loaded += (_, _) => view.Open(clip);
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        t.Tick += (_, _) =>
+        {
+            if (!view.Ready) { if (++ticks > 30) { lines.Add("never opened"); w.Close(); } return; }
+            if (ticks < 100) { ticks = 100; view.Play(); return; }
+            lines.Add($"picture minus sound: {view.Drift * 1000:F0} ms");
+            if (++ticks < 108) return;
+            t.Stop();
+            var e = (FrameworkElement)w.Content; var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)e.ActualWidth, (int)e.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(e);
+            var p = new System.Windows.Media.Imaging.PngBitmapEncoder(); p.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b));
+            using (var f = System.IO.File.Create(png)) p.Save(f);
+            w.Close();
+        };
+        t.Start(); app.Run(w);
+        System.IO.File.WriteAllLines(png + ".txt", lines);
+    }
+
+    static void ExportTest(string source, string folder)
+    {
+        var lines = new List<string>();
+        foreach (var (mb, heard) in new[] { (0, new[] { true, false, true }), (1, new[] { true, true, true }), (10, new[] { false, true, false }) })
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew(); double last = 0; string file = System.IO.Path.Combine(folder, $"e{mb}.mp4");
+            try { Exporter.Run(new(source, file, 1.5, 5.5, heard, mb), 1440, p => last = p); lines.Add($"{file}|{new System.IO.FileInfo(file).Length / 1e6:F2} MB|progress {last:F2}|{watch.ElapsedMilliseconds} ms"); }
+            catch (Exception e) { lines.Add($"{mb}: {e.Message}"); }
+        }
+        System.IO.File.WriteAllLines(System.IO.Path.Combine(folder, "export.txt"), lines);
+    }
+
     // Plays the gestures on a table that is not on screen and checks the commands that come out.
     static void DragTest(string file)
     {

@@ -29,6 +29,7 @@ sealed class Host(string statePath)
         using var one = new Mutex(true, @"Local\MesaEngine", out bool first);
         if (!first) return 3;
         audio = new(log.Write);
+        recorder = new(statePath, log.Write);
         engine = new(audio, new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
         foreach (var (id, c) in engine.State.Channels) { var s = engine.Mixer[id]; s.Volume = c.Volume; s.Muted = c.Muted; s.Eq.SetGains(c.Gains); SetNoise(id, c.Noise); }
         keys = new(engine.State.Keys);
@@ -50,6 +51,7 @@ sealed class Host(string statePath)
         pipe = new(View, c => queue.Add(() => Handle(c)), () => queue.Add(() => PauseKeys(false)), log.Write);
         pipe.Start();
         Do(() => engine.RestorePending());
+        engine.Mixer.Tap = recorder;
         if (engine.State.On) Do(engine.Start);
         Do(Autostart.Repair);
         Do(() => autostart = Autostart.Enabled);
@@ -64,6 +66,7 @@ sealed class Host(string statePath)
             if (dirty) { Do(SaveLevels); dirty = false; }
             sinceRefresh.Restart();
         }
+        Do(recorder.Stop);
         bool wasOn = engine.State.On;
         engine.Stop();
         engine.State.On = wasOn;
@@ -100,6 +103,19 @@ sealed class Host(string statePath)
     // While off there may be no chosen output yet, so follow the Windows default.
     string? OutputId => engine.Snapshot.Headphones?.Id ?? audio.DefaultOutputId();
     bool autostart;
+    Recorder recorder = null!;
+    int clipsSaved;
+    void SaveClip()
+    {
+        if (!engine.State.Clips) { desktop?.Say("Clipes desligados", Plum); return; }
+        recorder.Save((file, why) => queue.Add(() =>
+        {
+            if (file is null) { desktop?.Say(why, Plum); return; }
+            clipsSaved++;
+            Chime.Play(OutputId, log.Write);
+            desktop?.Say("Clipe salvo", Pink);
+        }));
+    }
     readonly Stopwatch sinceLaunch = Stopwatch.StartNew();
     void Poll()
     {
@@ -107,6 +123,7 @@ sealed class Host(string statePath)
         if (!engine.IsOn && engine.State.On && sinceLaunch.Elapsed.TotalSeconds < 60) Do(engine.Start);
         var before = engine.Snapshot.Headphones;
         engine.Refresh();
+        Do(() => recorder.Follow(engine.IsOn && engine.State.Clips ? engine.Game : null));
         if (engine.IsOn && before is not null && engine.Snapshot.Headphones is { } now && now.Id != before.Id) desktop?.Say("Som em " + now.Name, Plum);
          mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
     }
@@ -126,7 +143,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, engine.Simple ? 0 : m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart);
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved));
     }
 
     void PauseKeys(bool pause)
@@ -140,7 +157,7 @@ sealed class Host(string statePath)
     {
         PauseKeys(false);
         var before = keys.ToSaved();
-        if (id is null || !keys.TrySet(id, text)) { keyNote = id == "Next" ? "Use Ctrl, Alt ou Shift com outra tecla que ainda não esteja em uso." : text == "Delete" ? "Ctrl + Alt + Delete é do Windows. Troque antes o canal que usa Ctrl + Alt." : "Essa tecla não serve. Use F1 a F12, setas, Home, End, Insert ou Page Up e Down."; return; }
+        if (id is null || !keys.TrySet(id, text)) { keyNote = id is "Next" or "Clip" ? "Use Ctrl, Alt ou Shift com outra tecla que ainda não esteja em uso." : text == "Delete" ? "Ctrl + Alt + Delete é do Windows. Troque antes o canal que usa Ctrl + Alt." : "Essa tecla não serve. Use F1 a F12, setas, Home, End, Insert ou Page Up e Down."; return; }
         desktop?.SetKeys(keys.Map);
         if (desktop?.BusyKeys.Length > 0)
         {
@@ -176,6 +193,8 @@ sealed class Host(string statePath)
             case "output" when c.Text is { } id: engine.UseOutput(id); break;
             case "outputup" when c.Text is { } id: engine.RaiseOutput(id); break;
             case "autostart": Autostart.Set(c.Value > 0); autostart = Autostart.Enabled; break;
+            case "clip": SaveClip(); break;
+            case "clips": engine.State.Clips = c.Value > 0; engine.Save(); recorder.Retry(); if (!engine.State.Clips) recorder.Stop(); break;
             case "eq" when c.Channel is { } id && c.Gains is { Length: 5 } g: engine.Mixer[id].Eq.SetGains(g); gains[id] = g; break;
             case "noise" when c.Channel is { } id: SetNoise(id, c.Value); break;
             case "micmute": Microphone.SetMuted(c.Value > 0); mic = Microphone.Read(); break;
@@ -186,7 +205,8 @@ sealed class Host(string statePath)
     {
         dirty = unsettled = true;
         float step = k.Action == HotkeyAction.Up ? .05f : -.05f;
-        if (k.Action == HotkeyAction.NextOutput)
+        if (k.Action == HotkeyAction.SaveClip) SaveClip();
+        else if (k.Action == HotkeyAction.NextOutput)
         {
             if (!engine.IsOn) { desktop?.Say("Mesa está desligado", Plum); return; }
             var options = engine.Snapshot.Outputs.ToList();

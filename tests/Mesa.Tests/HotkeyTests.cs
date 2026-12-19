@@ -13,7 +13,7 @@ public class HotkeyTests
     public void Default_keys(string key, HotkeyAction action, HotkeyTarget target) { var c = Find(new(), key)!; Assert.Equal(action, c.Action); Assert.Equal([target], c.Targets); }
     [Fact] public void Default_output_key() => Assert.Equal(HotkeyAction.NextOutput, Find(new(), "Alt+Right")!.Action);
 
-    [Fact] public void Every_key_is_registered_once() => Assert.Equal(11, new KeyScheme().Map.Count);
+    [Fact] public void Every_key_is_registered_once() => Assert.Equal(12, new KeyScheme().Map.Count);
 
     [Fact] public void One_command_key_changes_every_channel()
     {
@@ -24,9 +24,9 @@ public class HotkeyTests
     [Fact] public void Channels_can_share_a_key_and_part_again()
     {
         var s = new KeyScheme(); Assert.True(s.TrySet("Channel.Mic", "Shift"));
-        Assert.Equal([HotkeyTarget.Chat, HotkeyTarget.Mic], Find(s, "Shift+F6")!.Targets); Assert.Null(Find(s, "Ctrl+Shift+F6")); Assert.Equal(10, s.Map.Count); Assert.Equal([HotkeyTarget.Chat], Find(s, "Shift+F8")!.Targets);
+        Assert.Equal([HotkeyTarget.Chat, HotkeyTarget.Mic], Find(s, "Shift+F6")!.Targets); Assert.Null(Find(s, "Ctrl+Shift+F6")); Assert.Equal(11, s.Map.Count); Assert.Equal([HotkeyTarget.Chat], Find(s, "Shift+F8")!.Targets);
         s = new(s.ToSaved()); Assert.Equal(2, Find(s, "Shift+F6")!.Targets.Length);
-        Assert.True(s.TrySet("Channel.Mic", "Ctrl+Shift")); Assert.Equal([HotkeyTarget.Chat], Find(s, "Shift+F6")!.Targets); Assert.Equal(11, s.Map.Count);
+        Assert.True(s.TrySet("Channel.Mic", "Ctrl+Shift")); Assert.Equal([HotkeyTarget.Chat], Find(s, "Shift+F6")!.Targets); Assert.Equal(12, s.Map.Count);
     }
     [Fact] public void Commands_trade_places() { var s = new KeyScheme(); Assert.True(s.TrySet("Key.Up", "F7")); Assert.Equal(HotkeyAction.Up, Find(s, "Ctrl+F7")!.Action); Assert.Equal(HotkeyAction.Down, Find(s, "Ctrl+F8")!.Action); }
     [Theory] [InlineData(false, false, true)] [InlineData(true, false, true)] [InlineData(true, true, false)] public void A_group_is_muted_together(bool a, bool b, bool next) => Assert.Equal(next, HotkeyCommand.MuteNext([a, b]));

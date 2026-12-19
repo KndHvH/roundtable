@@ -1,6 +1,6 @@
 namespace Mesa.Core;
 
-public enum HotkeyAction { Mute, Down, Up, NextOutput }
+public enum HotkeyAction { Mute, Down, Up, NextOutput, SaveClip }
 public enum HotkeyTarget { Game, Chat, Media, Mic }
 /// <summary>One command for every channel that shares the holding key.</summary>
 public record HotkeyCommand(HotkeyAction Action, params HotkeyTarget[] Targets)
@@ -58,7 +58,7 @@ public sealed class KeyScheme
     readonly Dictionary<string, string> keys = new()
     {
         ["Channel.Game"] = "Ctrl", ["Channel.Chat"] = "Shift", ["Channel.Media"] = "Alt", ["Channel.Mic"] = "Ctrl+Shift",
-        ["Key.Mute"] = "F6", ["Key.Down"] = "F7", ["Key.Up"] = "F8", ["Next"] = "Alt+Right"
+        ["Key.Mute"] = "F6", ["Key.Down"] = "F7", ["Key.Up"] = "F8", ["Next"] = "Alt+Right", ["Clip"] = "Alt+S"
     };
     public static readonly string[] HoldingKeys = ["Ctrl", "Shift", "Alt", "Ctrl+Shift", "Ctrl+Alt", "Alt+Shift", "Ctrl+Alt+Shift"];
 
@@ -94,7 +94,7 @@ public sealed class KeyScheme
         if (id.StartsWith("Channel.")) return HoldingKeys.Contains(text);
         try
         {
-            if (id == "Next") return Hotkey.Parse(text).ToString() == text;
+            if (id is "Next" or "Clip") return Hotkey.Parse(text).ToString() == text;
             // Must be safe together with every holding key, so nothing that types text.
             return text.Length > 1 && Hotkey.Parse("Shift+" + text).ToString() == "Shift+" + text;
         }
@@ -110,7 +110,7 @@ public sealed class KeyScheme
                 HotkeyTarget[] targets = [.. group.Where(c => Has(c, a))];
                 if (targets.Length > 0 && !map.TryAdd(Hotkey.Parse($"{group.Key}+{keys["Key." + a]}"), new(a, targets))) return null;
             }
-        if (Reserved.Any(r => map.ContainsKey(r) || Hotkey.Parse(keys["Next"]) == r)) return null;
-        return map.TryAdd(Hotkey.Parse(keys["Next"]), new(HotkeyAction.NextOutput)) ? map : null;
+        if (Reserved.Any(r => map.ContainsKey(r) || Hotkey.Parse(keys["Next"]) == r || Hotkey.Parse(keys["Clip"]) == r)) return null;
+        return map.TryAdd(Hotkey.Parse(keys["Next"]), new(HotkeyAction.NextOutput)) && map.TryAdd(Hotkey.Parse(keys["Clip"]), new(HotkeyAction.SaveClip)) ? map : null;
     }
 }

@@ -20,6 +20,8 @@ public sealed class MesaState
 
     /// <summary>Whether the mixer was on when last used, so it can come back by itself.</summary>
     public bool On { get; set; }
+    /// <summary>Whether the last minutes of a game are kept for clips.</summary>
+    public bool Clips { get; set; } = true;
     /// <summary>Shortcuts the user changed. Empty until the first change.</summary>
     public Dictionary<string, string> Keys { get; set; } = [];
     /// <summary>Channel volumes of each output. Mutes are shared by all of them.</summary>

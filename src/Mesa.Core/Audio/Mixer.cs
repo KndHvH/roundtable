@@ -1,6 +1,9 @@
 namespace Mesa.Core.Audio;
 
-public sealed class MixerSource(ChannelId channel)
+/// <summary>Hears every channel before volume and effects.</summary>
+public interface IChannelTap { void Write(ChannelId channel, object source, ReadOnlySpan<float> samples); }
+
+public sealed class MixerSource(ChannelId channel, Mixer? owner = null)
 {
     readonly RingBuffer buffer = new();
     volatile bool live;
@@ -9,7 +12,7 @@ public sealed class MixerSource(ChannelId channel)
 
     /// <summary>False while the program still plays straight to the headphones, so it is never heard twice.</summary>
     public bool Live { get => live; set { if (value && !live) buffer.Clear(); live = value; } }
-    public void Write(ReadOnlySpan<float> samples) { if (live) buffer.Write(samples); }
+    public void Write(ReadOnlySpan<float> samples) { if (live) buffer.Write(samples); owner?.Tap?.Write(Channel, this, samples); }
     internal bool AddTo(Span<float> output) => live && buffer.AddTo(output) > 0;
 }
 
@@ -20,6 +23,8 @@ public sealed class Mixer
     volatile MixerSource[] sources = [];
     volatile float master = 1;
     volatile bool masterMuted;
+    volatile IChannelTap? tap;
+    public IChannelTap? Tap { get => tap; set => tap = value; }
     float gain = 1;
     float[] scratch = [];
 
@@ -29,7 +34,7 @@ public sealed class Mixer
 
     public MixerSource AddSource(ChannelId channel)
     {
-        var s = new MixerSource(channel);
+        var s = new MixerSource(channel, this);
         lock (gate) sources = [.. sources, s];
         return s;
     }

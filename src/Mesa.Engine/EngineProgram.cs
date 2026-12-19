@@ -18,6 +18,7 @@ public static class EngineProgram
             ["--guard", var pid, var path] => () => Guard.WaitThenRestore(int.Parse(pid), path),
             ["--restore"] => () => Guard.Restore(state),
 #if DEBUG
+            ["--cliptest", var folder, var report] => () => ClipTest(folder, report),
             ["--speakertest", var report] => () => SpeakerTest(report),
             ["--noisetest", var report] => () => NoiseTest.Run(report),
             ["--selftest", var process, var path, var seconds] => () => SelfTest.Run(process, path, int.Parse(seconds)),
@@ -32,6 +33,39 @@ public static class EngineProgram
         return code;
     }
 #if DEBUG
+    // Records the main screen for a few seconds with a known tone per channel, saves a clip, and reports where it is.
+    static int ClipTest(string folder, string report)
+    {
+        var lines = new List<string>();
+        void Note(string s) { lock (lines) lines.Add(s); }
+        using var r = new Recorder(Path.Combine(folder, "state.json"), Note);
+        var tone = new float[960];
+        long n = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string? file = null;
+        bool asked = false, done = false;
+        r.Follow(((uint)Environment.ProcessId, "Teste do Mesa"));
+        while (!done && clock.Elapsed.TotalSeconds < 25)
+        {
+            while (n * 480 / 48000.0 < clock.Elapsed.TotalSeconds)
+            {
+                for (int c = 0; c < 3; c++)
+                {
+                    for (int i = 0; i < 480; i++) tone[2 * i] = tone[2 * i + 1] = (float)Math.Sin(2 * Math.PI * (c + 1) * 300 * (n * 480 + i) / 48000) * .2f;
+                    r.Write((ChannelId)c, "t" + c, tone);
+                }
+                n++;
+            }
+            if (!asked && clock.Elapsed.TotalSeconds > 8) { asked = true; r.Save((f, why) => { file = f; Note($"file {f} {why}"); done = true; }); }
+            Thread.Sleep(5);
+        }
+        Note($"still recording after saving: {r.Recording}");
+        r.Stop();
+        Note($"replay files left: {Directory.Exists(Path.Combine(folder, "replay"))}");
+        File.WriteAllLines(report, lines);
+        return file is null ? 1 : 0;
+    }
+
     // Writes back the volume that is already there, so nothing is heard.
     static int SpeakerTest(string report)
     {

@@ -1,0 +1,226 @@
+using Mesa.Core;
+using Mesa.Core.Audio;
+using Mesa.Core.Clips;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+namespace Mesa.Engine;
+
+/// <summary>Keeps the last minutes of the game's screen and of each channel on disk, and turns them into a clip on request.</summary>
+sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisposable
+{
+    public const int Seconds = 180;
+    // The graphics card's own encoder does the work. The last entry is the one Windows offers for any card.
+    static readonly string[][] Encoders =
+    [
+        ["h264_nvenc", "-preset", "p1", "-tune", "ull", "-rc", "cbr"],
+        ["h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr"],
+        ["h264_mf", "-hw_encoding", "1"],
+    ];
+    readonly string root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath))!, "replay");
+    readonly Lock gate = new();
+    volatile ReplayTrack[]? tracks;
+    Process? video;
+    string folder = "", game = "";
+    double zero;
+    int encoder, saving, absent;
+    long startedAt;
+
+    public bool Recording => video is { HasExited: false };
+    static double Unix => (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
+    double Now => Unix - zero;
+
+    public void Write(ChannelId channel, object source, ReadOnlySpan<float> samples)
+    {
+        if (tracks is { } t) t[(int)channel].Write(source, (long)(Now * ReplayTrack.Rate), samples);
+    }
+
+    /// <summary>Call about once a second with the running game, or null.</summary>
+    public void Follow((uint Pid, string Name)? running)
+    {
+        if (running is not { } g)
+        {
+            // Games often close and reopen their sound while loading.
+            if (video is not null && ++absent > 15) Stop();
+            return;
+        }
+        absent = 0;
+        if (video is { HasExited: true } ended)
+        {
+            string why = ended.StandardError.ReadToEnd().Trim();
+            log($"recorder ended: {why[..Math.Min(300, why.Length)]}");
+            bool early = Environment.TickCount64 - startedAt < 5000;
+            Stop();
+            if (early) encoder++;
+        }
+        if (video is null && encoder < Encoders.Length && Ffmpeg.Path is not null) Start(g.Pid, g.Name);
+    }
+
+    void Start(uint pid, string name)
+    {
+        Clean();
+        game = name;
+        folder = Path.Combine(root, DateTime.Now.Ticks.ToString());
+        Directory.CreateDirectory(folder);
+        zero = Math.Floor(Unix);
+        int screen = Screens.IndexFor(pid);
+        // Picture times are shifted to the clock the sound uses.
+        string picture = $"ddagrab=output_idx={screen}:framerate=60,setpts='PTS+if(eq(N\\,0)\\,st(0\\,time(0)-{zero.ToString("F0", CultureInfo.InvariantCulture)})\\,ld(0))/TB',fps=60";
+        string[] e = Encoders[encoder];
+        lock (gate) tracks = [.. Enumerable.Range(0, 3).Select(i => new ReplayTrack(new FileStream(Path.Combine(folder, i + ".pcm"), FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1), Seconds + 15))];
+        video = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-init_hw_device", "d3d11va", "-filter_complex", picture, "-c:v", .. e, "-b:v", "20M", "-g", "60", "-bf", "0",
+            "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "segment", "-segment_time", "2", "-segment_wrap", "100", "-segment_format", "mpegts", Path.Combine(folder, "v%03d.ts")]);
+        ChildProcesses.Add(video);
+        startedAt = Environment.TickCount64;
+        log($"recording {name} on screen {screen} with {e[0]}");
+    }
+
+    public void Stop()
+    {
+        if (video is { } v)
+        {
+            try { if (!v.HasExited) { v.Kill(); v.WaitForExit(2000); } } catch (InvalidOperationException) { }
+            v.Dispose();
+            video = null;
+            log("recording stopped");
+        }
+        // A clip being saved still reads these files; they are cleaned at the next start.
+        if (Volatile.Read(ref saving) == 0) Clean();
+    }
+    /// <summary>Lets every encoder be tried again.</summary>
+    public void Retry() => encoder = 0;
+
+    void Clean()
+    {
+        if (Volatile.Read(ref saving) != 0) return;
+        ReplayTrack[]? old;
+        lock (gate) { old = tracks; tracks = null; }
+        foreach (var t in old ?? []) t.Dispose();
+        // Windows can take a moment to let go of the last file.
+        for (int i = 0; Directory.Exists(root); i++)
+            try { Directory.Delete(root, true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 8) { log("replay folder: " + e.Message); return; } Thread.Sleep(150); }
+    }
+
+    /// <summary>Saves in the background. Answers the file, or null with the reason.</summary>
+    public void Save(Action<string?, string> done)
+    {
+        if (!Recording || tracks is not { } t) { done(null, "Nada gravando. Abra um jogo na área Jogo."); return; }
+        if (Interlocked.Exchange(ref saving, 1) != 0) { done(null, "Ainda salvando o clipe anterior"); return; }
+        double now = Now;
+        string from = folder, name = game;
+        new Thread(() =>
+        {
+            string? file = null;
+            string why = "";
+            try { file = Build(from, name, now, t); }
+            catch (Exception e) { log("clip failed: " + e); why = "Não consegui salvar o clipe"; }
+            finally { Volatile.Write(ref saving, 0); }
+            done(file, why);
+        }) { IsBackground = true, Name = "clip", Priority = ThreadPriority.BelowNormal }.Start();
+    }
+
+    string Build(string from, string name, double now, ReplayTrack[] sound)
+    {
+        var watch = Stopwatch.StartNew();
+        var head = new byte[188 * 40];
+        var pieces = new List<Piece>();
+        foreach (var path in Directory.GetFiles(from, "v*.ts"))
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                if (TsClock.Start(head.AsSpan(0, f.ReadAtLeast(head, head.Length, false))) is { } start) pieces.Add(new(path, start));
+        var used = ReplayPicker.Last(pieces, now, Seconds);
+        if (used.Count == 0) throw new InvalidOperationException("no picture yet");
+        long a = (long)(used[0].Start * ReplayTrack.Rate), b = (long)(now * ReplayTrack.Rate);
+        var raw = new List<string>();
+        foreach (var t in sound)
+        {
+            raw.Add(Path.Combine(from, $"clip{raw.Count}.raw"));
+            using var f = File.Create(raw[^1]);
+            t.CopyTo(f, a, b);
+        }
+        Directory.CreateDirectory(Ffmpeg.Folder);
+        string file = Path.Combine(Ffmpeg.Folder, $"{string.Concat(name.Split(Path.GetInvalidFileNameChars()))} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mp4"), part = file + ".part";
+        using var p = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", "concat:" + string.Join('|', used.Select(x => x.Path.Replace('\\', '/'))),
+            .. raw.SelectMany(r => new[] { "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", r }), "-map", "0:v", "-map", "1", "-map", "2", "-map", "3", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+            "-metadata:s:a:0", "title=Jogo", "-metadata:s:a:1", "title=Conversa", "-metadata:s:a:2", "title=Mídia", "-t", (now - used[0].Start).ToString("F3", CultureInfo.InvariantCulture), "-movflags", "+faststart", "-f", "mp4", part]);
+        try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (InvalidOperationException) { }
+        ChildProcesses.Add(p);
+        string errors = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        foreach (var r in raw) File.Delete(r);
+        if (p.ExitCode != 0) { File.Delete(part); throw new InvalidOperationException(errors.Trim()); }
+        File.Move(part, file);
+        log($"clip saved in {watch.ElapsedMilliseconds} ms, {now - used[0].Start:F0} s, {new FileInfo(file).Length / 1_000_000} MB");
+        return file;
+    }
+    public void Dispose() => Stop();
+}
+
+/// <summary>Programs started here end together with this process, however it ends.</summary>
+static class ChildProcesses
+{
+    [StructLayout(LayoutKind.Sequential)] struct Limits { public long A, B; public uint Flags; public nuint C, D; public uint E; public nint F; public uint G, H; public ulong I1, I2, I3, I4, I5, I6; public nuint J1, J2, J3, J4; }
+    [DllImport("kernel32.dll")] static extern nint CreateJobObject(nint security, nint name);
+    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(nint job, int kind, ref Limits limits, int size);
+    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(nint job, nint process);
+    static readonly nint Job = Make();
+    static nint Make() { var j = CreateJobObject(0, 0); var l = new Limits { Flags = 0x2000 }; SetInformationJobObject(j, 9, ref l, Marshal.SizeOf<Limits>()); return j; }
+    public static void Add(Process p) { try { AssignProcessToJobObject(Job, p.Handle); } catch (InvalidOperationException) { } }
+}
+
+/// <summary>Finds which screen a game is on, counted the way the recorder counts them.</summary>
+static unsafe class Screens
+{
+    [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(in Guid iid, out nint factory);
+    public static int IndexFor(uint pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            string wanted = (p.MainWindowHandle != 0 ? System.Windows.Forms.Screen.FromHandle(p.MainWindowHandle) : System.Windows.Forms.Screen.PrimaryScreen!).DeviceName.TrimEnd('\0');
+            if (CreateDXGIFactory1(new Guid("770aae78-f26f-4dba-a829-253c83d1b387"), out nint factory) < 0) return 0;
+            nint adapter = 0;
+            try
+            {
+                if (((delegate* unmanaged<nint, uint, nint*, int>)(*(nint**)factory)[7])(factory, 0, &adapter) < 0) return 0;
+                char* desc = stackalloc char[64]; // name in the first 32 characters
+                for (uint i = 0; ; i++)
+                {
+                    nint output;
+                    if (((delegate* unmanaged<nint, uint, nint*, int>)(*(nint**)adapter)[7])(adapter, i, &output) < 0) return 0;
+                    int hr = ((delegate* unmanaged<nint, char*, int>)(*(nint**)output)[7])(output, desc);
+                    Marshal.Release(output);
+                    if (hr >= 0 && new string(desc) == wanted) return (int)i;
+                }
+            }
+            finally { if (adapter != 0) Marshal.Release(adapter); Marshal.Release(factory); }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return 0; }
+    }
+}
+
+/// <summary>Two short notes, played on the current output.</summary>
+static class Chime
+{
+    public static void Play(string? deviceId, Action<string> log) => new Thread(() =>
+    {
+        try
+        {
+            using var devices = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            using var device = deviceId is null ? devices.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia) : devices.GetDevice(deviceId);
+            var sound = new byte[48000 * 8 * 45 / 100];
+            var f = MemoryMarshal.Cast<byte, float>(sound.AsSpan());
+            for (int i = 0; i < f.Length / 2; i++)
+            {
+                double t = i / 48000.0, v = 0;
+                foreach (var (at, hz) in new[] { (0.0, 659.3), (.11, 987.8) }) if (t >= at) v += Math.Sin(2 * Math.PI * hz * (t - at)) * Math.Exp(-(t - at) * 14) * Math.Min(1, (t - at) * 400);
+                f[2 * i] = f[2 * i + 1] = (float)(v * .18);
+            }
+            using var output = new NAudio.Wave.WasapiOut(device, NAudio.CoreAudioApi.AudioClientShareMode.Shared, true, 50);
+            output.Init(new NAudio.Wave.RawSourceWaveStream(new MemoryStream(sound), NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48000, 2)));
+            output.Play();
+            Thread.Sleep(600);
+        }
+        catch (Exception e) { log("chime: " + e.Message); }
+    }) { IsBackground = true }.Start();
+}

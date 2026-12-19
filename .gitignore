@@ -3,3 +3,4 @@ obj/
 *.user
 .vs/
 dist/
+third_party/ffmpeg/ffmpeg.exe

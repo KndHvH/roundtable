@@ -23,6 +23,9 @@ sealed class MainWindow : Window
     readonly WrapPanel presets = new() { Margin = new(0, 8, 0, 8) };
     readonly List<(Button Tab, UIElement Page)> tabs = [];
     readonly Dictionary<string, Button> keyButtons = [];
+    readonly ClipsView clips;
+    readonly Button clipsButton;
+    readonly Grid middle = new() { Margin = new(30, 12, 30, 20) };
     readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     Popup? programMenu;
     EngineView? view;
@@ -48,11 +51,13 @@ sealed class MainWindow : Window
         table.Changed += send;
         table.SelectionChanged += () => { picked = true; OpenTab(0); Tick(); };
 
+        clips = new(send) { Visibility = Visibility.Collapsed };
+        clipsButton = Look.Button("Clipes", () => OpenClips(clips.Visibility != Visibility.Visible)); clipsButton.Margin = new(24, 0, 0, 0);
         var top = new DockPanel { Margin = new(30, 20, 30, 0) };
         var brand = Look.Label("Mesa", 28, null, true);
         DockPanel.SetDock(power, Dock.Right); DockPanel.SetDock(output, Dock.Right); DockPanel.SetDock(micButton, Dock.Right);
         power.Margin = output.Margin = new(12, 0, 0, 0); status.Margin = new(28, 0, 20, 0);
-        foreach (var u in new UIElement[] { brand, power, output, micButton, status }) top.Children.Add(u);
+        foreach (var u in new UIElement[] { brand, power, output, micButton, clipsButton, status }) top.Children.Add(u);
 
         var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 12) };
         var pages = new Grid { MinHeight = 480 };
@@ -68,18 +73,17 @@ sealed class MainWindow : Window
         side.Children.Add(tabRow); side.Children.Add(pages);
         var scroll = new ScrollViewer { Content = side, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         scroll.Resources.Add(typeof(ScrollBar), Look.ThinScroll);
-        var middle = new Grid { Margin = new(30, 12, 30, 20) };
         middle.ColumnDefinitions.Add(new() { Width = new(1.2, GridUnitType.Star) }); middle.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         Grid.SetColumn(scroll, 1);
         foreach (var u in new UIElement[] { table, table.Rings, scroll }) middle.Children.Add(u);
         var root = new DockPanel { Background = Look.Room };
-        DockPanel.SetDock(top, Dock.Top); root.Children.Add(top); root.Children.Add(middle);
+        DockPanel.SetDock(top, Dock.Top); root.Children.Add(top); var body = new Grid(); body.Children.Add(middle); body.Children.Add(clips); root.Children.Add(body);
         Content = root;
 
         timer.Tick += (_, _) => OnTimer();
         Activated += (_, _) => Pace(); Deactivated += (_, _) => Pace(); StateChanged += (_, _) => Pace();
         PreviewKeyDown += RecordKey;
-        Closed += (_, _) => { timer.Stop(); StopFrames(); };
+        Closed += (_, _) => { timer.Stop(); StopFrames(); clips.Dispose(); };
         Pace();
         timer.Start();
         Tick();
@@ -111,6 +115,14 @@ sealed class MainWindow : Window
         double dt = lastFrame == default ? 1 / 60.0 : Math.Min(.1, (now - lastFrame).TotalSeconds);
         lastFrame = now;
         if (!table.Animate(dt)) StopFrames(); // nothing moves until the next news
+    }
+
+    public ClipsView OpenClips(bool show)
+    {
+        StopRecording();
+        clips.Visibility = show ? Visibility.Visible : Visibility.Collapsed; middle.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        clipsButton.Content = show ? "Voltar à mesa" : "Clipes";
+        return clips;
     }
 
     public void OpenTab(int i) { StopRecording(); for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Collapsed; tabs[k].Tab.Foreground = k == i ? Look.Text : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
@@ -147,6 +159,7 @@ sealed class MainWindow : Window
         foreach (var (id, name) in new[] { ("Key.Mute", "Mudo"), ("Key.Down", "Abaixar"), ("Key.Up", "Aumentar") }) p.Children.Add(Row(name, Look.Text, Key(id, "Tecla para " + name, () => StartRecording(id))));
         example.Margin = new(0, 6, 0, 14); p.Children.Add(example);
         p.Children.Add(Row("Trocar a saída de som", Look.Text, Key("Next", "Atalho para trocar a saída", () => StartRecording("Next"))));
+        p.Children.Add(Row("Salvar clipe", Look.Text, Key("Clip", "Atalho para salvar um clipe", () => StartRecording("Clip"))));
         var reset = Look.Button("Voltar aos originais", () => send(new("resetkeys"))); reset.HorizontalAlignment = HorizontalAlignment.Left; reset.Margin = new(0, 10, 0, 8);
         p.Children.Add(reset); p.Children.Add(keyNote);
         return p;
@@ -198,7 +211,7 @@ sealed class MainWindow : Window
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
         if (key == Key.Escape) { StopRecording(); return; }
         // Commands are a single key: the channel's own key is added by the engine.
-        var held = id == "Next" ? (KeyModifiers)((int)Keyboard.Modifiers & 7) : KeyModifiers.None;
+        var held = id is "Next" or "Clip" ? (KeyModifiers)((int)Keyboard.Modifiers & 7) : KeyModifiers.None;
         recording = null;
         send(new("bind", Text: new Hotkey(held, KeyInterop.VirtualKeyFromKey(key)).ToString(), Target: id));
     }
@@ -234,6 +247,7 @@ sealed class MainWindow : Window
         output.Content = v.Headphones is { } h ? "Som em " + h.Name : "Escolher saída";
         ShowKeys();
         ShowOrder(v);
+        clips.Show(v, Pretty(v.Keys.GetValueOrDefault("Clip", "")));
         int s = table.Selected;
         bool muted = v.Channels[s].Muted;
         micButton.IsEnabled = v.Mic is not null;

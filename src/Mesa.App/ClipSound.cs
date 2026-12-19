@@ -1,0 +1,81 @@
+using Mesa.Core.Clips;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using System.IO;
+using System.Runtime.InteropServices;
+namespace Mesa.App;
+
+/// <summary>Plays the three channels of a clip together. Any of them can be muted while it plays.</summary>
+sealed class ClipSound : IWaveProvider, IDisposable
+{
+    const int Bytes = 4, Latency = 80;
+    static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mesa", "preview");
+    /// <summary>Removes what a crash may have left behind.</summary>
+    public static void Clean() { try { if (Directory.Exists(Root)) Directory.Delete(Root, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    readonly string folder = Path.Combine(Root, Guid.NewGuid().ToString("N"));
+    readonly FileStream[] tracks;
+    readonly Lock gate = new();
+    readonly byte[] buffer = new byte[48000];
+    WasapiOut? output;
+    long frame;
+    public bool[] Heard { get; } = [true, true, true];
+    public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+
+    /// <summary>Unpacks the sound first, so call it away from the window's thread.</summary>
+    public ClipSound(string clip)
+    {
+        Directory.CreateDirectory(folder);
+        string[] files = [.. Enumerable.Range(0, 3).Select(i => Path.Combine(folder, i + ".raw"))];
+        using (var p = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", clip, .. files.SelectMany((f, i) => new[] { "-map", $"0:a:{i}?", "-f", "s16le", "-ar", "48000", "-ac", "2", f })]))
+        {
+            string errors = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode != 0) { Directory.Delete(folder, true); throw new IOException(errors); }
+        }
+        tracks = [.. files.Select(f => new FileStream(f, FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.DeleteOnClose))];
+    }
+
+    public double Position
+    {
+        get { lock (gate) return Math.Max(0, frame / 48000.0 - (output?.PlaybackState == PlaybackState.Playing ? Latency / 1000.0 : 0)); }
+        set { lock (gate) { frame = (long)(Math.Max(0, value) * 48000); foreach (var t in tracks) t.Position = Math.Min(t.Length, frame * Bytes); } }
+    }
+    public void Play(string? deviceId)
+    {
+        Pause();
+        using var devices = new MMDeviceEnumerator();
+        MMDevice device;
+        try { device = deviceId is null ? devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia) : devices.GetDevice(deviceId); }
+        catch (Exception e) when (e is COMException or ArgumentException) { return; }
+        output = new(device, AudioClientShareMode.Shared, true, Latency);
+        output.Init(this);
+        output.Play();
+    }
+    public void Pause() { var o = output; output = null; o?.Dispose(); }
+
+    public int Read(byte[] target, int offset, int count)
+    {
+        var mix = MemoryMarshal.Cast<byte, float>(target.AsSpan(offset, count));
+        mix.Clear();
+        lock (gate)
+        {
+            for (int c = 0; c < 3; c++)
+                for (int done = 0; done < mix.Length;)
+                {
+                    int n = tracks[c].ReadAtLeast(buffer.AsSpan(0, Math.Min(buffer.Length, (mix.Length - done) * 2)), Math.Min(buffer.Length, (mix.Length - done) * 2), false) / 2;
+                    if (n == 0) break;
+                    if (Heard[c]) { var s = MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, n * 2)); for (int i = 0; i < n; i++) mix[done + i] += s[i] / 32768f; }
+                    done += n;
+                }
+            frame += mix.Length / 2;
+        }
+        for (int i = 0; i < mix.Length; i++) mix[i] = Math.Clamp(mix[i], -1, 1);
+        return count;
+    }
+    public void Dispose()
+    {
+        Pause();
+        lock (gate) foreach (var t in tracks) t.Dispose();
+        try { Directory.Delete(folder, true); } catch (IOException) { }
+    }
+}

@@ -16,7 +16,7 @@ O Windows registrou pelo menos 6 travadas do motor de áudio entre 11 e 18/12/20
 - Ser leve (metas abaixo).
 
 ## Fora do escopo agora
-- Clips: fase 2, com design próprio.
+- Clipes: ver a seção Clipes.
 - Driver próprio.
 - Microfone tratado dentro do Discord: exige um microfone virtual.
 
@@ -96,7 +96,7 @@ Protótipo ligado e com janela: 3,8% e 167 MB.
 3. Atalhos globais, aviso na tela e troca de saída.
 4. EQ, presets e balanço.
 5. Microfone: redução de ruído, gate, compressor e teste.
-6. Fase 2: clips.
+6. Clipes.
 
 ## Testes
 - Automáticos: efeitos, mistura, estado salvo e restauração após morte do processo.
@@ -105,3 +105,10 @@ Protótipo ligado e com janela: 3,8% e 167 MB.
 
 ## A cargo de quem constrói
 Formato dos presets e detalhes do protocolo entre janela e motor.
+
+## Clipes
+- Com um jogo na área Jogo, o ffmpeg grava a tela dele a 60 fps e 20 Mbps pelo codificador da placa de vídeo, em pedaços de 2 s reusados em círculo. Nada fica na memória; cerca de 600 MB em disco.
+- Jogo, Conversa e Mídia vão para três arquivos circulares, antes de volume e efeitos. O microfone não é gravado.
+- Vídeo e som usam o mesmo relógio. Alt + S junta os últimos 3 minutos sem recodificar o vídeo, em Vídeos\Mesa, com três trilhas; depois toca um aviso.
+- Tela Clipes: lista, player, corte, mudo por canal e exportação em original (sem recodificar), 10, 50 ou 100 MB (x264 em duas passadas, refeito com menos se passar do limite).
+- O gravador morre junto com o motor e recomeça se cair. Placas AMD e o codificador do Windows estão previstos, mas não foram testados.

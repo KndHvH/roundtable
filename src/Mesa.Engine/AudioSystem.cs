@@ -45,7 +45,8 @@ sealed class AudioSystem(Action<string> log) : IAudioSystem
                     using var s = sessions[i];
                     uint pid = s.GetProcessID;
                     if (pid == 0 || pid == Environment.ProcessId || s.State == AudioSessionState.AudioSessionStateExpired) continue;
-                    if (ProcessInfo.PathOf(pid) is { } path) list.Add(new(pid, Path.GetFileNameWithoutExtension(path), path, d.ID, s.State == AudioSessionState.AudioSessionStateActive, s.SimpleAudioVolume.Volume, s.SimpleAudioVolume.Mute));
+                    // Mesa's own window plays clips and is not a program to move.
+                    if (ProcessInfo.PathOf(pid) is { } path && !path.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) list.Add(new(pid, Path.GetFileNameWithoutExtension(path), path, d.ID, s.State == AudioSessionState.AudioSessionStateActive, s.SimpleAudioVolume.Volume, s.SimpleAudioVolume.Mute));
                 }
             }
         return list;

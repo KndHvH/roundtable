@@ -19,6 +19,8 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     EngineStatus offReason = EngineStatus.Off;
 
     public Mixer Mixer { get; } = new();
+    /// <summary>The running program of the game channel, if any.</summary>
+    public (uint Pid, string Name)? Game => captured.Where(c => c.Value.Source.Channel == ChannelId.Game).Select(c => ((uint, string)?)(c.Value.Root, c.Key)).FirstOrDefault();
     public bool IsOn { get; private set; }
     /// <summary>Programs play straight to the sink, unmuted, and only their Windows volume is controlled.</summary>
     public bool Simple { get; private set; }

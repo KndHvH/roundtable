@@ -56,8 +56,16 @@ foreach ($mode in @{ For = '/CURRENTUSER'; Hive = 'HKCU'; Folder = "$env:LOCALAP
     Assert-That (-not (Get-SignIn $mode.Hive)) 'an update keeps the choice of not starting with Windows'
 
     if ($mode.For -eq '/ALLUSERS') {
-        Assert-That (-not (Test-Other)) 'it was closed for the other user too'
-        Assert-That ((Get-ScheduledTaskInfo other-user).LastTaskResult -eq 0) 'the other engine closed normally'
+        Assert-That ((Get-ScheduledTaskInfo other-user).LastTaskResult -eq 0) 'the other engine closed normally, so it was asked'
+        for ($i = 0; $i -lt 50 -and -not (Test-Other); $i++) { Start-Sleep -Milliseconds 200 }
+        Assert-That (Test-Other) 'it is open again for the other user'
+        Assert-That (-not (Get-ScheduledTask 'Roundtable reopen*' -ErrorAction SilentlyContinue)) 'no task is left behind'
+        # The same for someone signed in the usual way. This user is the only one here.
+        Set-Content "$env:TEMP\closed.txt" ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+        & "$($mode.Folder)\close-others.ps1" -Folder $mode.Folder -List "$env:TEMP\closed.txt" -Reopen
+        Assert-That (Wait-Engine) 'it opens for a signed in user'
+        $again = Get-Process Roundtable | Where-Object SessionId -eq $mySession | Sort-Object StartTime | Select-Object -First 1
+        Assert-That ("$($again.PriorityClass)" -eq 'Normal') 'it runs at normal speed'
         # Cannot be asked to close, like the versions up to 1.6.
         Start-AsOther $exe "--guard $PID"
     }

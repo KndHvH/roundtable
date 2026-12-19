@@ -110,15 +110,43 @@ begin
 end;
 
 { An install for everyone shares its files with the other users who are signed in. }
-function CloseOthers(Script: String): Boolean;
+function CloseOthers(Script, More: String): Boolean;
 var
   Code: Integer;
 begin
   Result := not IsAdminInstallMode;
   if not Result then
     Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '" -Folder "' + ExpandConstant('{app}') + '"',
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '" -Folder "' + ExpandConstant('{app}') + '"' + More,
       '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+var
+  Closed: Boolean;
+
+function ClosedList: String;
+begin
+  Result := ' -List "' + ExpandConstant('{tmp}\closed.txt') + '"';
+end;
+
+{ Also after a cancelled install, as their app was closed already. }
+procedure ReopenOthers;
+begin
+  if Closed then
+  begin
+    Closed := False;
+    CloseOthers(ExpandConstant('{tmp}\close-others.ps1'), ClosedList + ' -Reopen');
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then ReopenOthers;
+end;
+
+procedure DeinitializeSetup;
+begin
+  ReopenOthers;
 end;
 
 { The app closes itself, so the sound goes back to normal before its files change. }
@@ -135,7 +163,8 @@ begin
   if (Result = '') and IsAdminInstallMode then
   begin
     ExtractTemporaryFile('close-others.ps1');
-    if not CloseOthers(ExpandConstant('{tmp}\close-others.ps1')) then
+    Closed := True;
+    if not CloseOthers(ExpandConstant('{tmp}\close-others.ps1'), ClosedList) then
       Result := CustomMessage('OtherUser');
   end;
 end;
@@ -152,7 +181,7 @@ begin
       Result := True;
   if Result and FileExists(ExpandConstant('{app}\close-others.ps1')) then
   begin
-    Result := CloseOthers(ExpandConstant('{app}\close-others.ps1'));
+    Result := CloseOthers(ExpandConstant('{app}\close-others.ps1'), '');
     if not Result then
       SuppressibleMsgBox(CustomMessage('OtherUser'), mbError, MB_OK, IDOK);
   end;

@@ -64,6 +64,7 @@ sealed class Host(string statePath)
         Do(() => engine.RestorePending());
         Do(recorder.CleanUnfinished);
         engine.Mixer.Tap = recorder;
+        engine.SetHere(UserSession.InFront()); // after an update it may start behind another user
         if (engine.State.On) Do(engine.Start);
         Do(Autostart.Repair);
         Do(() => autostart = Autostart.Enabled);
@@ -173,7 +174,7 @@ sealed class Host(string statePath)
         }
         mics = new(engine.State.MicOrder, [.. connected.Select(d => d.Id)], current);
     }
-    void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Roundtable is on" : "Roundtable is off", Plum); }
+    void Toggle() { bool was = engine.IsOn; if (was) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn || (!was && engine.Waiting); engine.Save(); desktop?.Say(engine.IsOn ? "Roundtable is on" : engine.State.On ? "Roundtable turns on when there is a sound output" : "Roundtable is off", Plum); }
 
     void SaveLevels()
     {

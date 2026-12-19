@@ -27,6 +27,7 @@ static class Program
 #if DEBUG
         if (args is ["--fps", var report]) { Fps(report); return; }
         if (args is ["--clipview", var clip, var png, ..]) { ClipTest(clip, png, args.Length > 3); return; }
+        if (args is ["--cliplist", var listed]) { ClipListTest(listed); return; }
         if (args is ["--export", var source, var folder]) { ExportTest(source, folder); return; }
         if (args is ["--themes", var switched]) { ThemeTest(switched); return; }
         if (args is ["--drag", var result]) { DragTest(result); return; }
@@ -64,6 +65,48 @@ static class Program
             w.Close();
         };
         t.Start(); app.Run(w);
+        System.IO.File.WriteAllLines(png + ".txt", lines);
+    }
+
+    // Draws the clip list with made-up clips of every age, before and after turning the mouse wheel over it.
+    static void ClipListTest(string png)
+    {
+        var app = new Application(); var lines = new List<string>(); var now = DateTime.Now;
+        var w = new MainWindow(() => null, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        var view = w.OpenClips(false);
+        Mesa.Core.Clips.ClipFile[] clips = [.. new[] { .2, .7, 3, 5, 26, 50, 75, 24 * 9, 24 * 16, 24 * 45, 24 * 46, 24 * 80, 24 * 400, 24 * 480 }.Select(h => { var t = now.AddHours(-h); return new Mesa.Core.Clips.ClipFile($@"C:\none\ExampleGame {t:yyyy-MM-dd HH-mm-ss}.mp4", t, 500_000_000); })];
+        view.Saved = () => clips;
+        void Unfold(Mesa.Core.Clips.ClipFolder f) { view.Unfolded.Add(f.Key); foreach (var x in f.Folders) Unfold(x); }
+        void Draw(string file)
+        {
+            w.UpdateLayout(); var e = (FrameworkElement)w.Content;
+            var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)e.ActualWidth, (int)e.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(e);
+            var p = new System.Windows.Media.Imaging.PngBitmapEncoder(); p.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b));
+            using var f = System.IO.File.Create(file); p.Save(f);
+        }
+        w.ContentRendered += (_, _) =>
+        {
+            w.OpenClips(true); Draw(png);
+            foreach (var f in Mesa.Core.Clips.ClipFolders.Arrange(clips, now).Folders) Unfold(f);
+            view.Fill(); Draw(png + ".open.png");
+            var row = (UIElement)((System.Windows.Controls.Panel)view.Scroll.Content).Children[0];
+            for (int i = 0; i < 8; i++) { row.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.MouseWheelEvent }); w.UpdateLayout(); }
+            w.UpdateLayout(); double wheel = view.Scroll.VerticalOffset;
+            view.Fill(); w.UpdateLayout();
+            lines.Add($"view {view.Scroll.ViewportHeight:F0}, list {view.Scroll.ExtentHeight:F0}, after wheel {wheel:F0}, after refill {view.Scroll.VerticalOffset:F0}");
+            Draw(png + ".scrolled.png");
+
+            var gone = new List<string>(); view.Discard = p => { gone.Add(p); clips = [.. clips.Where(c => c.Path != p)]; };
+            System.Windows.Controls.Button Trash(string key) => (System.Windows.Controls.Button)((System.Windows.Controls.Panel)view.Scroll.Content).Children.OfType<System.Windows.Controls.DockPanel>().First(x => Equals(x.Tag, key)).Children[0];
+            void Click(string key) => Trash(key).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            var target = Mesa.Core.Clips.ClipFolders.Arrange(clips, now).Folders[^1]; string[] inside = [.. target.All.Select(c => c.Path)]; int all = clips.Length;
+            view.Unfolded.Clear(); view.Fill();
+            Click(target.Key); Draw(png + ".asking.png"); Click(target.Key); lines.Add($"{(gone.Count == 0 ? "ok  " : "FAIL")} double click deletes nothing");
+            view.Fill(); Thread.Sleep(700); Click(target.Key); lines.Add($"{(gone.Count == 0 ? "ok  " : "FAIL")} a new list asks again");
+            Thread.Sleep(700); Click(target.Key); lines.Add($"{(gone.SequenceEqual(inside) && clips.Length == all - inside.Length ? "ok  " : "FAIL")} second click deletes the {inside.Length} clips of {target.Name} and no other");
+            w.Close();
+        };
+        app.Run(w);
         System.IO.File.WriteAllLines(png + ".txt", lines);
     }
 

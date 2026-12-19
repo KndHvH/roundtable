@@ -107,7 +107,6 @@ sealed class Host(string statePath)
     void Settle()
     {
         if (wantedVolume is { } v) { wantedVolume = null; Speaker.SetVolume(OutputId, v); speaker = Speaker.Read(OutputId); }
-        engine.ApplyLevels();
     }
 
     void Do(Action a) { try { a(); } catch (Exception e) { log.Write("error: " + e); } }
@@ -131,6 +130,7 @@ sealed class Host(string statePath)
     readonly Stopwatch sinceLaunch = Stopwatch.StartNew();
     void Poll()
     {
+        Do(() => Cable.KeepFromDefault(engine.State.OutputOrder, engine.State.MicOrder));
         // Right after Windows starts, its sound service may not be ready.
         if (!engine.IsOn && engine.State.On && sinceLaunch.Elapsed.TotalSeconds < 60) Do(engine.Start);
         var before = engine.Snapshot.Headphones;
@@ -170,8 +170,8 @@ sealed class Host(string statePath)
     {
         var s = engine.Snapshot;
         var m = engine.Mixer;
-        return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, engine.Simple ? 0 : m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving), engine.Simple ? null : m.Levels(), mics);
+        return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving), m.Levels(), mics);
     }
 
     void PauseKeys(bool pause)

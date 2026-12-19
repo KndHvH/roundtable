@@ -4,3 +4,4 @@ obj/
 .vs/
 dist/
 third_party/ffmpeg/ffmpeg.exe
+third_party/vbcable/pack/

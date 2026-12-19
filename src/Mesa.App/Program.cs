@@ -47,7 +47,7 @@ static class Program
     // Opens a clip, plays it silently for a few seconds, and draws the window. Reports how far picture and sound are apart.
     static void ClipTest(string clip, string png, bool soundOnly)
     {
-        var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", false, null, true, new(true, true, 1));
+        var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", null, true, new(true, true, 1));
         var app = new Application(); var lines = new List<string>(); int ticks = 0;
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         var view = w.OpenClips(true); view.Quiet(); w.Loaded += (_, _) => view.Open(clip);
@@ -180,7 +180,7 @@ static class Program
     static void ThemeTest(string file)
     {
         var lines = new List<string>(); var sent = new List<string>();
-        var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", false, null, true, new(true, true, 1));
+        var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", null, true, new(true, true, 1));
         var app = new Application();
         var w = new MainWindow(() => v, c => { if (c.Name == "theme") sent.Add(c.Name); }) { Left = -4000, Top = 50, Width = 1000, Height = 700, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         int i = 0;
@@ -201,9 +201,10 @@ static class Program
     {
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
         OutputDevice d = new("a", "Headphones (Example)"), other = new("b", "Monitor (Example)");
-        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", false, [d, other, new("c", "Wired headphones (Example)")], true, null, new() { ["ExampleGame"] = .3f, ["Discord"] = .1f, ["firefox"] = 0 }, new([new("x", "Desk microphone (Example)"), new("y", "Webcam (Example)")], ["y"], "y"));
+        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", [d, other, new("c", "Wired headphones (Example)")], true, null, new() { ["ExampleGame"] = .3f, ["Discord"] = .1f, ["firefox"] = 0 }, new([new("x", "Desk microphone (Example)"), new("y", "Webcam (Example)")], ["y"], "y"));
         if (tab == 3) { Updater.Found = new(new(1, 1), "", "", 0); Updater.Note = "Downloading: 42%"; }
         if (tab == 1) v = v with { Programs = [.. v.Programs.Where(p => p.Channel is not null)] }; // nothing off the table
+        if (tab == 4) { v = v with { Status = EngineStatus.NeedsCable, On = false }; tab = 0; }
         var app = new Application();
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         w.OpenTab(tab);

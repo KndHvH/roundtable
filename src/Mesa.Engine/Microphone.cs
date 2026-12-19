@@ -23,7 +23,7 @@ static class Microphone
     {
         var list = new List<OutputDevice>();
         using var e = new MMDeviceEnumerator();
-        foreach (var d in e.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active)) using (d) list.Add(new(d.ID, NameOf(d)));
+        foreach (var d in e.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active)) using (d) if (!DevicePicker.IsCable(NameOf(d))) list.Add(new(d.ID, NameOf(d)));
         return list;
     }
 

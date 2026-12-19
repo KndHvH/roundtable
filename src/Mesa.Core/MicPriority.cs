@@ -11,6 +11,7 @@ public sealed class MicPriority(MesaState state, Action save)
     /// <summary>Call about once a second. Returns the microphone to switch to, or null when nothing has to change.</summary>
     public string? Follow(IReadOnlyList<OutputDevice> active, string? current)
     {
+        if (state.MicOrder.RemoveAll(d => DevicePicker.IsCable(d.Name)) > 0) save();
         var fresh = active.Where(d => state.MicOrder.All(o => o.Id != d.Id)).ToList();
         if (fresh.Count > 0)
         {

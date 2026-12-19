@@ -17,6 +17,7 @@ sealed class ClipsView : Grid, IDisposable
     static readonly int[] Sizes = [0, 10, 50, 100];
     readonly Action<Command> send;
     readonly StackPanel list = new();
+    internal readonly ScrollViewer Scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     readonly MediaElement video = new() { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual, IsMuted = true, ScrubbingEnabled = true, Stretch = Stretch.Uniform };
     readonly TimeLine line = new();
     readonly Button record, play, delete, cancelExport, showFile, picture, mp3;
@@ -53,9 +54,9 @@ sealed class ClipsView : Grid, IDisposable
         state.TextWrapping = TextWrapping.Wrap; state.Margin = new(0, 6, 0, 0);
         top.Children.Add(row); top.Children.Add(state);
         DockPanel.SetDock(top, Dock.Top); left.Children.Add(top);
-        var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-        scroll.Resources.Add(typeof(ScrollBar), Look.ThinScroll);
-        left.Children.Add(scroll);
+        Scroll.Content = list;
+        Scroll.Resources.Add(typeof(ScrollBar), Look.ThinScroll);
+        left.Children.Add(Scroll);
 
         var controls = new StackPanel();
         var first = new DockPanel { Margin = new(0, 10, 0, 0) };
@@ -91,7 +92,8 @@ sealed class ClipsView : Grid, IDisposable
         line.Seek += t => { bool was = playing; Pause(); Go(t); if (was && !line.IsMouseCaptured) Play(); };
         timer.Tick += (_, _) => Tick();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Space && e.OriginalSource is not Button) { Toggle(); e.Handled = true; } };
-        IsVisibleChanged += (_, _) => { if (IsVisible) Fill(); else Pause(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) { Fill(); aging.Start(); } else { aging.Stop(); Pause(); } };
+        aging.Tick += (_, _) => Age();
     }
 
     public void Show(EngineView v, string key)
@@ -107,22 +109,97 @@ sealed class ClipsView : Grid, IDisposable
         if (more && IsVisible) Fill();
     }
 
-    public void Fill()
+    /// <summary>Where the list comes from. Replaced only to draw made-up clips.</summary>
+    internal Func<IEnumerable<ClipFile>> Saved = () => Directory.Exists(Ffmpeg.Folder) ? new DirectoryInfo(Ffmpeg.Folder).GetFiles("*.mp4").Select(f => new ClipFile(f.FullName, f.LastWriteTime, f.Length)) : [];
+    internal readonly HashSet<string> Unfolded = [];
+    readonly DispatcherTimer aging = new() { Interval = TimeSpan.FromSeconds(30) };
+    string arranged = "";
+    string? condemned, exportSource;
+    long condemnedAt;
+    internal Action<string> Discard = Recycle;
+    static string Arrangement(ClipFolder top) => $"{DateTime.Today:d}|{string.Join('|', top.Files.Select(f => f.Path))}";
+
+    public void Fill() => Fill(ClipFolders.Arrange(Saved(), DateTime.Now));
+    void Fill(ClipFolder top, string? condemn = null)
     {
+        condemned = condemn; // a confirmation only counts for the list it was asked on
+        arranged = Arrangement(top);
         list.Children.Clear();
-        var files = Ffmpeg.Clips().OrderByDescending(f => f.LastWriteTime).ToList();
-        foreach (var f in files)
-        {
-            bool here = f.FullName == open;
-            var text = new StackPanel();
-            string name = f.Name.Length > 24 ? Path.GetFileNameWithoutExtension(f.Name)[..^20].TrimEnd() : Path.GetFileNameWithoutExtension(f.Name);
-            text.Children.Add(Look.Label(name, 16, here ? Look.Room : Look.Text, true));
-            text.Children.Add(Look.Label($"{f.LastWriteTime:MMM d, HH:mm}, {Math.Max(1, f.Length / 1_000_000)} MB", 14, here ? Look.Room : Look.Soft));
-            var b = Look.Button("", () => Open(f.FullName), here ? Look.Text : Look.Felt); b.Content = text; b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Margin = new(0, 0, 8, 8);
-            AutomationProperties.SetName(b, $"Open clip {name} from {f.LastWriteTime:MMM d HH:mm}");
-            list.Children.Add(b);
-        }
+        AddRows(top, 0);
         empty.Visibility = open is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+    /// <summary>Moves clips into their folders while the list is being looked at.</summary>
+    void Age() { var top = ClipFolders.Arrange(Saved(), DateTime.Now); if (Arrangement(top) != arranged) Fill(top); }
+
+    void AddRows(ClipFolder folder, int depth)
+    {
+        foreach (var f in folder.Files) list.Children.Add(ClipRow(f, depth));
+        foreach (var f in folder.Folders)
+        {
+            list.Children.Add(FolderRow(f, depth));
+            if (Unfolded.Contains(f.Key)) AddRows(f, depth + 1);
+        }
+    }
+    static Thickness Indent(int depth) => new(depth * 12, 0, 8, 8);
+
+    DockPanel FolderRow(ClipFolder f, int depth)
+    {
+        bool unfolded = Unfolded.Contains(f.Key), asking = condemned == f.Key;
+        int count = f.All.Count();
+        var trash = asking ? Look.Button($"Delete {count}?", () => DeleteFolder(f), Look.Pink, Look.Room) : Look.Button("\uE74D", () => Condemn(f), Brushes.Transparent, Look.Soft);
+        if (!asking) trash.FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+        trash.FontSize = 14; trash.Padding = new(8); trash.ToolTip = $"Delete everything in {f.Name}";
+        AutomationProperties.SetName(trash, $"{(asking ? "Really delete" : "Delete")} {count} clips in {f.Name}, {f.Size}");
+
+        var row = new DockPanel();
+        if (!asking) { var size = Look.Label(f.Size, 14, Look.Soft); size.Margin = new(8, 0, 0, 0); DockPanel.SetDock(size, Dock.Right); row.Children.Add(size); }
+        var arrow = Look.Label(unfolded ? "▾" : "▸", 16, Look.Soft); arrow.Width = 18; row.Children.Add(arrow);
+        row.Children.Add(Look.Label(f.Name, 16, null, true));
+        var b = Look.Button("", () => { if (!Unfolded.Remove(f.Key)) Unfolded.Add(f.Key); Fill(); Focus(f.Key, false); }, Brushes.Transparent);
+        b.Content = row; b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(6, 8, 4, 8);
+        AutomationProperties.SetName(b, $"{(unfolded ? "Close" : "Open")} folder {f.Name}, {f.Size}");
+
+        var both = new DockPanel { Margin = Indent(depth), Tag = f.Key };
+        DockPanel.SetDock(trash, Dock.Right); both.Children.Add(trash); both.Children.Add(b);
+        return both;
+    }
+    /// <summary>The rows are new after every change, so the keyboard has to be put back.</summary>
+    void Focus(string key, bool trash) => list.Children.OfType<DockPanel>().FirstOrDefault(x => Equals(x.Tag, key))?.Children[trash ? 0 : 1].Focus();
+
+    void Condemn(ClipFolder f)
+    {
+        condemnedAt = Environment.TickCount64;
+        Fill(ClipFolders.Arrange(Saved(), DateTime.Now), f.Key);
+        Focus(f.Key, true);
+    }
+    void DeleteFolder(ClipFolder f)
+    {
+        if (Environment.TickCount64 - condemnedAt < 600) return; // the second half of a double click is not an answer
+        // A clip that is being exported stays until that is done.
+        foreach (var c in f.All.Where(c => c.Path != exportSource).ToList())
+        {
+            if (c.Path == open) { Close(); editor.Visibility = Visibility.Collapsed; }
+            Discard(c.Path);
+        }
+        Fill();
+    }
+    static void Recycle(string file)
+    {
+        try { Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
+        catch (Exception e) when (e is IOException or OperationCanceledException or UnauthorizedAccessException) { }
+    }
+
+    Button ClipRow(ClipFile f, int depth)
+    {
+        bool here = f.Path == open;
+        var text = new StackPanel();
+        string name = Path.GetFileNameWithoutExtension(f.Path);
+        if (name.Length > 20) name = name[..^20].TrimEnd();
+        text.Children.Add(Look.Label(name, 16, here ? Look.Room : Look.Text, true));
+        text.Children.Add(Look.Label($"{f.When:MMM d, HH:mm}, {Math.Max(1, f.Bytes / 1_000_000)} MB", 14, here ? Look.Room : Look.Soft));
+        var b = Look.Button("", () => Open(f.Path), here ? Look.Text : Look.Felt); b.Content = text; b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Margin = Indent(depth);
+        AutomationProperties.SetName(b, $"Open clip {name} from {f.When:MMM d HH:mm}");
+        return b;
     }
 
     public async void Open(string file)
@@ -206,7 +283,7 @@ sealed class ClipsView : Grid, IDisposable
     {
         if (open is null || sound is not { } s || exporting is not null) return;
         var job = new ExportJob(open, Exporter.NameFor(open, mb, withVideo), line.From, line.To, [.. s.Heard], mb, withVideo);
-        using var stop = exporting = new();
+        using var stop = exporting = new(); exportSource = job.Input;
         foreach (var b in exports.Append(mp3).Append(picture)) b.IsEnabled = false;
         cancelExport.Visibility = Visibility.Visible; showFile.Visibility = Visibility.Collapsed; note.Text = "Exporting…";
         var progress = new Progress<double>(p => { if (exporting is not null) note.Text = $"Exporting, {p * 100:F0}%"; });
@@ -219,7 +296,7 @@ sealed class ClipsView : Grid, IDisposable
         }
         catch (OperationCanceledException) { result = "Export cancelled."; }
         catch (Exception e) { result = "Could not export. " + e.Message; }
-        exporting = null; note.Text = result;
+        exporting = null; exportSource = null; note.Text = result;
         foreach (var b in exports.Append(mp3).Append(picture)) b.IsEnabled = true;
         cancelExport.Visibility = Visibility.Collapsed;
     }
@@ -229,9 +306,8 @@ sealed class ClipsView : Grid, IDisposable
         if (open is not { } file) return;
         if (!surely) { surely = true; delete.Content = "Really delete?"; return; }
         Close(); editor.Visibility = Visibility.Collapsed;
-        try { Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
-        catch (Exception e) when (e is IOException or OperationCanceledException) { }
+        Discard(file);
         Fill();
     }
-    public void Dispose() { exporting?.Cancel(); Close(); }
+    public void Dispose() { aging.Stop(); exporting?.Cancel(); Close(); }
 }

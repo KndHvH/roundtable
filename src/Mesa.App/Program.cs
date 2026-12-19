@@ -21,7 +21,7 @@ static class Program
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture = english;
 #if DEBUG
         if (args is ["--fps", var report]) { Fps(report); return; }
-        if (args is ["--clipview", var clip, var png]) { ClipTest(clip, png); return; }
+        if (args is ["--clipview", var clip, var png, ..]) { ClipTest(clip, png, args.Length > 3); return; }
         if (args is ["--export", var source, var folder]) { ExportTest(source, folder); return; }
         if (args is ["--themes", var switched]) { ThemeTest(switched); return; }
         if (args is ["--drag", var result]) { DragTest(result); return; }
@@ -36,7 +36,7 @@ static class Program
     }
 #if DEBUG
     // Opens a clip, plays it silently for a few seconds, and draws the window. Reports how far picture and sound are apart.
-    static void ClipTest(string clip, string png)
+    static void ClipTest(string clip, string png, bool soundOnly)
     {
         var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", false, null, true, new(true, true, 1));
         var app = new Application(); var lines = new List<string>(); int ticks = 0;
@@ -49,7 +49,7 @@ static class Program
             if (ticks < 100) { ticks = 100; view.Play(); return; }
             lines.Add($"picture minus sound: {view.Drift * 1000:F0} ms");
             if (++ticks < 108) return;
-            t.Stop();
+            t.Stop(); if (soundOnly) { view.SoundOnly(); w.UpdateLayout(); }
             var e = (FrameworkElement)w.Content; var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)e.ActualWidth, (int)e.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(e);
             var p = new System.Windows.Media.Imaging.PngBitmapEncoder(); p.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b));
             using (var f = System.IO.File.Create(png)) p.Save(f);
@@ -68,6 +68,8 @@ static class Program
             try { Exporter.Run(new(source, file, 1.5, 5.5, heard, mb), 1440, p => last = p); lines.Add($"{file}|{new System.IO.FileInfo(file).Length / 1e6:F2} MB|progress {last:F2}|{watch.ElapsedMilliseconds} ms"); }
             catch (Exception e) { lines.Add($"{mb}: {e.Message}"); }
         }
+        string song = System.IO.Path.Combine(folder, "e.mp3"); double end = 0;
+        try { Exporter.Run(new(source, song, 1.5, 5.5, [true, false, true], 0, false), 1440, p => end = p); lines.Add($"{song}|{new System.IO.FileInfo(song).Length / 1e6:F2} MB|progress {end:F2}"); } catch (Exception e) { lines.Add("mp3: " + e.Message); }
         System.IO.File.WriteAllLines(System.IO.Path.Combine(folder, "export.txt"), lines);
     }
 

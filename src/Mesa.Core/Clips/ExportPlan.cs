@@ -3,7 +3,8 @@ namespace Mesa.Core.Clips;
 
 /// <param name="Megabytes">Zero keeps the original picture.</param>
 /// <param name="Channels">Which of the clip's sound tracks are heard: game, chat, media, microphone.</param>
-public record ExportJob(string Input, string Output, double From, double To, bool[] Channels, int Megabytes);
+/// <param name="Video">Without it the result is an MP3 with only the sound.</param>
+public record ExportJob(string Input, string Output, double From, double To, bool[] Channels, int Megabytes, bool Video = true);
 public record ExportSize(int VideoBits, int AudioBits, int Height, int Fps);
 
 public static class ExportPlan
@@ -33,6 +34,7 @@ public static class ExportPlan
             // Plain sum, as it was heard, with a limiter against clipping.
             _ => ["-filter_complex", string.Concat(heard.Select(i => $"[0:a:{i}]")) + $"amix=inputs={heard.Count}:normalize=0,alimiter=limit=0.97:level=0[mix]", "-map", "[mix]"],
         };
+        if (!job.Video) return [[.. input, .. sound, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3", job.Output]];
         if (heard.Count > 0) sound = [.. sound, "-c:a", "aac", "-b:a", (size?.AudioBits ?? 192_000).ToString()];
         if (size is null) return [[.. input, "-map", "0:v:0", .. sound, "-c:v", "copy", "-movflags", "+faststart", job.Output]];
         string[] picture = ["-map", "0:v:0", "-vf", $"scale=-2:{size.Height},fps={size.Fps}", "-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p", "-b:v", size.VideoBits.ToString(), "-passlogfile", passLog];

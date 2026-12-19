@@ -19,7 +19,8 @@ sealed class ClipsView : Grid, IDisposable
     readonly StackPanel list = new();
     readonly MediaElement video = new() { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual, IsMuted = true, ScrubbingEnabled = true, Stretch = Stretch.Uniform };
     readonly TimeLine line = new();
-    readonly Button record, play, delete, cancelExport, showFile;
+    readonly Button record, play, delete, cancelExport, showFile, picture, mp3;
+    readonly TextBlock soundOnly = Look.Label("Sound only", 22, Brushes.White);
     readonly Button[] channels = new Button[4], exports = new Button[Sizes.Length];
     readonly TextBlock state = Look.Label("", 15, Look.Soft), time = Look.Label("", 16, null, true), note = Look.Label("", 15, Look.Soft), empty = Look.Label("", 18, Look.Soft);
     readonly DockPanel editor = new() { Visibility = Visibility.Collapsed };
@@ -28,7 +29,7 @@ sealed class ClipsView : Grid, IDisposable
     string? device, open, exported;
     ClipSound? sound;
     CancellationTokenSource? exporting;
-    bool playing, surely;
+    bool playing, surely, withVideo = true;
     int height = 1440, opening;
     long corrected;
     public bool Exporting => exporting is not null;
@@ -58,23 +59,28 @@ sealed class ClipsView : Grid, IDisposable
 
         var controls = new StackPanel();
         var first = new DockPanel { Margin = new(0, 10, 0, 0) };
-        DockPanel.SetDock(delete, Dock.Right); first.Children.Add(delete);
-        time.Margin = new(14, 0, 14, 0); time.VerticalAlignment = VerticalAlignment.Center;
-        var mutes = new StackPanel { Orientation = Orientation.Horizontal };
-        for (int i = 0; i < 4; i++) { int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); } }); channels[i].Margin = new(0, 0, 8, 0); channels[i].MinWidth = i == 3 ? 96 : 112; mutes.Children.Add(channels[i]); }
+        var mutes = new WrapPanel();
+        for (int i = 0; i < 4; i++) { int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); ShowSizes(); } }); channels[i].Margin = new(0, 0, 8, 6); mutes.Children.Add(channels[i]); }
+        picture = Look.Button("", () => { withVideo = !withVideo; ShowPicture(); }); picture.Margin = new(0, 0, 0, 6); mutes.Children.Add(picture);
+        foreach (var b in channels.Append(picture)) b.Padding = new(11, 8, 11, 8);
+        play.VerticalAlignment = time.VerticalAlignment = VerticalAlignment.Top; time.Margin = new(14, 10, 14, 0);
         first.Children.Add(play); first.Children.Add(time); first.Children.Add(mutes);
         controls.Children.Add(line); controls.Children.Add(first);
-        var second = new DockPanel { Margin = new(0, 14, 0, 0) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        var second = new DockPanel { Margin = new(0, 8, 0, 6) };
+        var buttons = new WrapPanel();
         var word = Look.Label("Export", 18, null, true); word.Margin = new(0, 0, 14, 0); word.VerticalAlignment = VerticalAlignment.Center; buttons.Children.Add(word);
         for (int i = 0; i < Sizes.Length; i++) { int mb = Sizes[i]; exports[i] = Look.Button(mb == 0 ? "Original" : $"{mb} MB", () => Export(mb)); exports[i].Margin = new(0, 0, 8, 0); buttons.Children.Add(exports[i]); }
+        mp3 = Look.Button("MP3", () => Export(0)); mp3.Margin = new(0, 0, 8, 0); buttons.Children.Add(mp3);
         buttons.Children.Add(cancelExport); buttons.Children.Add(showFile);
-        controls.Children.Add(buttons); buttons.Margin = new(0, 14, 0, 6);
+        delete.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(delete, Dock.Right); second.Children.Add(delete); second.Children.Add(buttons);
+        controls.Children.Add(second);
         note.TextWrapping = TextWrapping.Wrap; note.MinHeight = 40; controls.Children.Add(note);
         DockPanel.SetDock(controls, Dock.Bottom); editor.Children.Add(controls);
-        var screen = new Border { Background = Brushes.Black, Child = video, Cursor = Cursors.Hand };
+        var screen = new Border { Background = Brushes.Black, Child = new Grid { Children = { video, soundOnly } }, Cursor = Cursors.Hand };
         screen.MouseLeftButtonDown += (_, _) => Toggle();
         editor.Children.Add(screen);
+        soundOnly.HorizontalAlignment = HorizontalAlignment.Center;
+        ShowPicture();
         empty.HorizontalAlignment = HorizontalAlignment.Center; empty.VerticalAlignment = VerticalAlignment.Center; empty.TextAlignment = TextAlignment.Center;
         SetColumn(editor, 1); SetColumn(empty, 1);
         foreach (var u in new UIElement[] { left, editor, empty }) Children.Add(u);
@@ -123,7 +129,7 @@ sealed class ClipsView : Grid, IDisposable
     {
         Close();
         int mine = ++opening;
-        open = file; surely = false; delete.Content = "Delete"; note.Text = ""; showFile.Visibility = Visibility.Collapsed;
+        open = file; surely = false; withVideo = true; ShowPicture(); delete.Content = "Delete"; note.Text = ""; showFile.Visibility = Visibility.Collapsed;
         editor.Visibility = Visibility.Visible; Fill();
         video.Source = new(file); video.Play(); video.Pause(); // shows the first picture
         play.IsEnabled = false;
@@ -162,6 +168,7 @@ sealed class ClipsView : Grid, IDisposable
     /// <summary>Plays without being heard.</summary>
     public void Quiet() => quiet = true;
     bool quiet;
+    internal void SoundOnly() { withVideo = false; if (sound is { } s) s.Heard[0] = true; ShowChannels(); ShowPicture(); }
     public double Drift => sound is { } s ? video.Position.TotalSeconds - s.Position : 0;
 
     static string Clock(double s) => $"{(int)s / 60}:{(int)s % 60:00}";
@@ -177,9 +184,20 @@ sealed class ClipsView : Grid, IDisposable
             channels[i].Content = on ? name : name + " muted"; channels[i].Background = on ? Look.Area[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
         }
     }
+    void ShowPicture()
+    {
+        picture.Content = withVideo ? "Video" : "No video"; picture.Background = withVideo ? Look.Text : Look.Felt; picture.Foreground = withVideo ? Look.Room : Look.Soft;
+        video.Opacity = withVideo ? 1 : 0; soundOnly.Visibility = withVideo ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var b in exports) b.Visibility = withVideo ? Visibility.Visible : Visibility.Collapsed;
+        mp3.Visibility = withVideo ? Visibility.Collapsed : Visibility.Visible;
+        ShowSizes();
+    }
     void ShowSizes()
     {
         if (exporting is not null) return;
+        bool silent = sound is { } heard && !heard.Heard.Contains(true);
+        mp3.IsEnabled = !silent;
+        if (!withVideo) { note.Text = silent ? "Every channel is muted. Turn one on to export the sound." : $"Only the sound, about {Math.Max(.1, (line.To - line.From) * .024):F1} MB."; return; }
         double seconds = Math.Max(.5, line.To - line.From);
         note.Text = string.Join(", ", Sizes[1..].Select(mb => { var s = ExportPlan.Fit(mb, seconds, height); return $"{mb} MB gives {s.Height}p"; })) + ". Shorter cut, better picture.";
     }
@@ -187,9 +205,9 @@ sealed class ClipsView : Grid, IDisposable
     async void Export(int mb)
     {
         if (open is null || sound is not { } s || exporting is not null) return;
-        var job = new ExportJob(open, Exporter.NameFor(open, mb), line.From, line.To, [.. s.Heard], mb);
+        var job = new ExportJob(open, Exporter.NameFor(open, mb, withVideo), line.From, line.To, [.. s.Heard], mb, withVideo);
         using var stop = exporting = new();
-        foreach (var b in exports) b.IsEnabled = false;
+        foreach (var b in exports.Append(mp3).Append(picture)) b.IsEnabled = false;
         cancelExport.Visibility = Visibility.Visible; showFile.Visibility = Visibility.Collapsed; note.Text = "Exporting…";
         var progress = new Progress<double>(p => { if (exporting is not null) note.Text = $"Exporting, {p * 100:F0}%"; });
         string result;
@@ -202,7 +220,7 @@ sealed class ClipsView : Grid, IDisposable
         catch (OperationCanceledException) { result = "Export cancelled."; }
         catch (Exception e) { result = "Could not export. " + e.Message; }
         exporting = null; note.Text = result;
-        foreach (var b in exports) b.IsEnabled = true;
+        foreach (var b in exports.Append(mp3).Append(picture)) b.IsEnabled = true;
         cancelExport.Visibility = Visibility.Collapsed;
     }
 

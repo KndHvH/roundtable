@@ -7,11 +7,12 @@ namespace Mesa.App;
 static class Exporter
 {
     public static string Folder => Path.Combine(Ffmpeg.Folder, "Exported");
-    public static string NameFor(string clip, int megabytes)
+    public static string NameFor(string clip, int megabytes, bool video = true)
     {
-        string name = Path.Combine(Folder, Path.GetFileNameWithoutExtension(clip) + (megabytes == 0 ? " original" : $" {megabytes} MB"));
-        string file = name + ".mp4";
-        for (int i = 2; File.Exists(file); i++) file = $"{name} ({i}).mp4";
+        string ending = video ? ".mp4" : ".mp3";
+        string name = Path.Combine(Folder, Path.GetFileNameWithoutExtension(clip) + (!video ? "" : megabytes == 0 ? " original" : $" {megabytes} MB"));
+        string file = name + ending;
+        for (int i = 2; File.Exists(file); i++) file = $"{name} ({i}){ending}";
         return file;
     }
 
@@ -20,7 +21,7 @@ static class Exporter
     public static void Run(ExportJob job, int sourceHeight, Action<double> progress, CancellationToken cancel = default)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(job.Output)!);
-        string log = Path.Combine(Path.GetTempPath(), "mesa-" + Guid.NewGuid().ToString("N")), part = job.Output + ".part.mp4";
+        string log = Path.Combine(Path.GetTempPath(), "mesa-" + Guid.NewGuid().ToString("N")), part = job.Output + ".part" + Path.GetExtension(job.Output);
         double length = job.To - job.From, margin = .95;
         try
         {

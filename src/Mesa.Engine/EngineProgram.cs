@@ -49,8 +49,9 @@ public static class EngineProgram
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string? file = null;
         bool asked = false, done = false;
-        r.Follow(((uint)Environment.ProcessId, "Roundtable test"));
-        while (!done && clock.Elapsed.TotalSeconds < 45)
+        r.Follow(null, true); // no game
+        bool joined = false;
+        while (!done && clock.Elapsed.TotalSeconds < 60)
         {
             while (n * 480 / 48000.0 < clock.Elapsed.TotalSeconds)
             {
@@ -61,13 +62,14 @@ public static class EngineProgram
                 }
                 n++;
             }
-            if (!asked && clock.Elapsed.TotalSeconds > 5) { asked = true; r.Save((f, why) => { file = f; Note($"file {f} {why}"); done = true; }); }
+            if (!joined && clock.Elapsed.TotalSeconds > 10) { joined = true; r.Follow(((uint)Environment.ProcessId, "Roundtable test"), true); }
+            if (!asked && clock.Elapsed.TotalSeconds > 25) { asked = true; r.Save(15, (f, why) => { file = f; Note($"file {f} {why}"); done = true; }); }
             Thread.Sleep(5);
         }
         Note($"still recording after saving: {r.Recording}");
         // Closing right after the key press must still give a clip.
         var quick = new ManualResetEventSlim();
-        r.Save((f, why) => { Note($"closed early: file {f} {why}"); quick.Set(); });
+        r.Save(180, (f, why) => { Note($"closed early: file {f} {why}"); quick.Set(); });
         Thread.Sleep(1000);
         r.Finish();
         Note($"early clip answered: {quick.Wait(2000)}");

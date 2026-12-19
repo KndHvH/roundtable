@@ -9,10 +9,10 @@ namespace Mesa.Engine;
 /// <summary>Keeps the last minutes of the game's screen and of each channel on disk, and turns them into a clip on request.</summary>
 sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisposable
 {
-    /// <summary>What a clip holds from before and from after the key press.</summary>
-    public const int Seconds = 180, After = 15;
-    // Room for the clip plus the time it takes to put it together.
-    const int Kept = Seconds + After + 45;
+    /// <summary>Seconds a clip holds from after the key press.</summary>
+    public const int After = 15;
+    // Room for the longest clip plus the time it takes to put it together, so another length counts at once.
+    static readonly int Kept = ClipLength.Choices[^1] + After + 45;
     const int Mic = 3;
     // The graphics card's own encoder does the work. The last entry is the one Windows offers for any card.
     static readonly string[][] Encoders =
@@ -30,7 +30,11 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
     readonly ManualResetEventSlim cut = new();
     Thread? saver;
     MicCapture? mic;
-    int encoder, saving, absent;
+    readonly RecordTargets targets = new();
+    readonly EncoderPlan plan = new(Encoders.Length);
+    int saving, screen;
+    uint followed;
+    bool always;
     long startedAt;
 
     public bool Recording => video is { HasExited: false };
@@ -44,28 +48,35 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
     }
 
     /// <summary>Call about once a second with the running game, or null.</summary>
-    public void Follow((uint Pid, string Name)? running)
+    /// <param name="always">Records the main screen when there is no game.</param>
+    public void Follow((uint Pid, string Name)? running, bool always = false)
     {
-        if (running is not { } g)
-        {
-            // Games often close and reopen their sound while loading.
-            if (video is not null && ++absent > 15) Stop();
-            else if (video is null && tracks is not null) Clean();
-            return;
-        }
-        absent = 0;
+        this.always = always;
+        if (targets.Next(running, always) is not { } g) { End(); return; }
+        long now = Environment.TickCount64;
         if (video is { HasExited: true } ended)
         {
             string why = ended.StandardError.ReadToEnd().Trim();
-            log($"recorder ended: {why[..Math.Min(300, why.Length)]}");
-            bool early = Environment.TickCount64 - startedAt < 5000;
+            bool known = plan.Blocked;
+            plan.Ended(why, now - startedAt, now);
+            if (!known) log($"recorder ended: {why[..Math.Min(300, why.Length)]}");
             Stop();
-            if (early) encoder++;
+        }
+        // Another program is in front of the recording. Only another screen needs a new one, and not while a clip is being made.
+        if (video is not null && g.Pid != followed && !Saving)
+        {
+            followed = g.Pid; game = g.Name;
+            if (Screens.IndexFor(g.Pid) != screen) Stop();
         }
         // A clip that is still being put together needs the old files.
-        if (video is null && !Saving && encoder < Encoders.Length && Ffmpeg.Path is not null) Start(g.Pid, g.Name);
-        if (video is not null) (mic ??= new(WriteMic, log)).Follow();
+        if (video is null && !Saving && plan.CanStart(now) && Ffmpeg.Path is not null) Start(g.Pid, g.Name);
+        if (video is null) return;
+        if (plan.Running(now - startedAt)) log("recording again");
+        if (!plan.Blocked) (mic ??= new(WriteMic, log)).Follow();
     }
+    /// <summary>Recording is turned off.</summary>
+    public void Idle() { targets.Forget(); End(); }
+    void End() { if (video is not null) Stop(); else if (tracks is not null) Clean(); }
 
     volatile Mesa.Core.Audio.NoiseStage? micNoise;
     /// <summary>Cleans the microphone before it goes into clips. Null leaves it as it is.</summary>
@@ -88,20 +99,20 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
     void Start(uint pid, string name)
     {
         Clean();
-        game = name;
+        game = name; followed = pid;
         folder = Path.Combine(root, DateTime.Now.Ticks.ToString());
         Directory.CreateDirectory(folder);
         zero = Math.Floor(Unix);
-        int screen = Screens.IndexFor(pid);
+        screen = Screens.IndexFor(pid);
         // Picture times are shifted to the clock the sound uses.
         string picture = $"ddagrab=output_idx={screen}:framerate=60,setpts='PTS+if(eq(N\\,0)\\,st(0\\,time(0)-{zero.ToString("F0", CultureInfo.InvariantCulture)})\\,ld(0))/TB',fps=60";
-        string[] e = Encoders[encoder];
+        string[] e = Encoders[plan.Encoder];
         lock (gate) tracks = [.. Enumerable.Range(0, 4).Select(i => new ReplayTrack(new FileStream(Path.Combine(folder, i + ".pcm"), FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1), Kept))];
         video = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-init_hw_device", "d3d11va", "-filter_complex", picture, "-c:v", .. e, "-b:v", "20M", "-g", "60", "-bf", "0",
             "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "segment", "-segment_time", "2", "-segment_wrap", (Kept / 2).ToString(), "-segment_format", "mpegts", Path.Combine(folder, "v%03d.ts")]);
         ChildProcesses.Add(video);
         startedAt = Environment.TickCount64;
-        log($"recording {name} on screen {screen} with {e[0]}");
+        if (!plan.Blocked) log($"recording {name} on screen {screen} with {e[0]}");
     }
 
     public void Stop()
@@ -114,7 +125,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
             try { if (!v.HasExited) { v.Kill(); v.WaitForExit(2000); } } catch (InvalidOperationException) { }
             v.Dispose();
             video = null;
-            log("recording stopped");
+            if (!plan.Blocked) log("recording stopped");
         }
         // A clip being saved still reads these files; they are cleaned at the next start.
         Clean();
@@ -127,7 +138,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         if (Directory.Exists(Ffmpeg.Folder)) foreach (var f in Directory.GetFiles(Ffmpeg.Folder, "*.mp4.part")) File.Delete(f);
     }
     /// <summary>Lets every encoder be tried again.</summary>
-    public void Retry() => encoder = 0;
+    public void Retry() => plan.Reset();
 
     void Clean()
     {
@@ -143,9 +154,9 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
 
     /// <summary>Waits for the seconds after the key press and saves, all in the background. Answers the file, or null with the reason.</summary>
     /// <returns>Whether a clip is on its way.</returns>
-    public bool Save(Action<string?, string> done)
+    public bool Save(int seconds, Action<string?, string> done)
     {
-        if (!Recording || tracks is not { } t) { done(null, "Nothing is recording. Open a game in the Game area."); return false; }
+        if (!Recording || tracks is not { } t) { done(null, always ? "The screen is not being recorded right now" : "Nothing is recording. Open a game in the Game area."); return false; }
         if (Interlocked.Exchange(ref saving, 1) != 0) { done(null, "Still saving the previous clip"); return false; }
         double end = Now + After;
         cut.Reset();
@@ -157,7 +168,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
             double now = Math.Min(end, Now);
             string? file = null;
             string why = "";
-            try { file = Build(from, name, now, t); }
+            try { file = Build(from, name, now, seconds, t); }
             catch (Exception e) { log("clip failed: " + e); why = "Could not save the clip"; }
             finally { Volatile.Write(ref saving, 0); }
             done(file, why);
@@ -166,7 +177,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         return true;
     }
 
-    string Build(string from, string name, double now, ReplayTrack[] sound)
+    string Build(string from, string name, double now, int seconds, ReplayTrack[] sound)
     {
         var watch = Stopwatch.StartNew();
         var head = new byte[188 * 40];
@@ -174,7 +185,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         foreach (var path in Directory.GetFiles(from, "v*.ts"))
             using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 if (TsClock.Start(head.AsSpan(0, f.ReadAtLeast(head, head.Length, false))) is { } start) pieces.Add(new(path, start));
-        var used = ReplayPicker.Last(pieces, now, Seconds + After);
+        var used = ReplayPicker.Last(pieces, now, seconds + After);
         if (used.Count == 0) throw new InvalidOperationException("no picture yet");
         long a = (long)(used[0].Start * ReplayTrack.Rate), b = (long)(now * ReplayTrack.Rate);
         var raw = new List<string>();
@@ -222,8 +233,8 @@ static unsafe class Screens
     {
         try
         {
-            using var p = Process.GetProcessById((int)pid);
-            string wanted = (p.MainWindowHandle != 0 ? System.Windows.Forms.Screen.FromHandle(p.MainWindowHandle) : System.Windows.Forms.Screen.PrimaryScreen!).DeviceName.TrimEnd('\0');
+            using var p = pid == 0 ? null : Process.GetProcessById((int)pid);
+            string wanted = (p is not null && p.MainWindowHandle != 0 ? System.Windows.Forms.Screen.FromHandle(p.MainWindowHandle) : System.Windows.Forms.Screen.PrimaryScreen!).DeviceName.TrimEnd('\0');
             if (CreateDXGIFactory1(new Guid("770aae78-f26f-4dba-a829-253c83d1b387"), out nint factory) < 0) return 0;
             nint adapter = 0;
             try

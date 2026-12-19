@@ -3,11 +3,11 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace Mesa.Core;
 
-/// <param name="Name">start, stop, quit, volume, mute, assign, output, outputup, micup, autostart, clip, clips, theme, eq, noise, micnoise, micmute, bind, resetkeys, pausekeys or rate. No channel means the volume of the headphones themselves.</param>
+/// <param name="Name">start, stop, quit, volume, mute, assign, output, outputup, micup, autostart, clip, clips (0 off, 1 games, 2 always), cliplength, theme, eq, noise, micnoise, micmute, bind, resetkeys, pausekeys or rate. No channel means the volume of the headphones themselves.</param>
 public record Command(string Name, ChannelId? Channel = null, float Value = 0, string? Text = null, float[]? Gains = null, string? Target = null);
 public record ChannelView(ChannelId Id, float Volume, bool Muted, float Level, float[] Gains, float Noise = 0, bool NoiseFailed = false);
 /// <param name="Saved">Grows by one with each clip, so the window knows when to look again.</param>
-public record ClipView(bool On, bool Recording, int Saved, bool Saving = false);
+public record ClipView(bool On, bool Recording, int Saved, bool Saving = false, bool Always = false, int Seconds = Mesa.Core.Clips.ClipLength.Default);
 /// <param name="Order">Every known microphone, most wanted first.</param>
 public record MicList(IReadOnlyList<OutputDevice> Order, string[] Connected, string? Current);
 /// <param name="Levels">How loud each captured program is, by name.</param>

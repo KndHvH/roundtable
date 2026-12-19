@@ -20,9 +20,11 @@ sealed class ClipsView : Grid, IDisposable
     internal readonly ScrollViewer Scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     readonly MediaElement video = new() { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual, IsMuted = true, ScrubbingEnabled = true, Stretch = Stretch.Uniform };
     readonly TimeLine line = new();
-    readonly Button record, play, delete, cancelExport, showFile, picture, mp3;
+    readonly Button play, delete, cancelExport, showFile, picture, mp3;
     readonly TextBlock soundOnly = Look.Label("Sound only", 22, Brushes.White);
     readonly Button[] channels = new Button[4], exports = new Button[Sizes.Length];
+    readonly Bar[] volumes = new Bar[4];
+    readonly TextBlock[] percents = new TextBlock[4];
     readonly TextBlock state = Look.Label("", 15, Look.Soft), time = Look.Label("", 16, null, true), note = Look.Label("", 15, Look.Soft), empty = Look.Label("", 18, Look.Soft);
     readonly DockPanel editor = new() { Visibility = Visibility.Collapsed };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -42,7 +44,6 @@ sealed class ClipsView : Grid, IDisposable
         ClipSound.Clean();
         Margin = new(30, 16, 30, 20);
         ColumnDefinitions.Add(new() { Width = new(290) }); ColumnDefinitions.Add(new());
-        record = Look.Button("", () => send(new("clips", null, view?.On == true ? 0 : 1)));
         play = Look.Button("Play", Toggle, Look.Text, Look.Room); play.Width = 84;
         delete = Look.Button("Delete", Delete);
         cancelExport = Look.Button("Cancel", () => exporting?.Cancel()); cancelExport.Visibility = Visibility.Collapsed;
@@ -50,7 +51,7 @@ sealed class ClipsView : Grid, IDisposable
 
         var left = new DockPanel { Margin = new(0, 0, 24, 0) };
         var top = new StackPanel { Margin = new(0, 0, 0, 12) };
-        var row = new DockPanel(); DockPanel.SetDock(record, Dock.Right); row.Children.Add(record); row.Children.Add(Look.Label("Record games", 18, null, true));
+        var row = Look.Label("Clips", 18, null, true);
         state.TextWrapping = TextWrapping.Wrap; state.Margin = new(0, 6, 0, 0);
         top.Children.Add(row); top.Children.Add(state);
         DockPanel.SetDock(top, Dock.Top); left.Children.Add(top);
@@ -62,12 +63,20 @@ sealed class ClipsView : Grid, IDisposable
         var first = new DockPanel { Margin = new(0, 10, 0, 0) };
         var mutes = new WrapPanel();
         var names = new StackPanel { Margin = new(0, TimeLine.Top, 0, TimeLine.Top), VerticalAlignment = VerticalAlignment.Center };
-        for (int i = 0; i < 4; i++) { int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); ShowSizes(); } }); channels[i].Padding = new(8, 0, 8, 0); channels[i].Height = TimeLine.Lane - 2; channels[i].Margin = new(0, 1, 0, 1); channels[i].FontSize = 14; channels[i].HorizontalContentAlignment = HorizontalAlignment.Left; names.Children.Add(channels[i]); }
+        var sliders = new StackPanel { Width = 140, VerticalAlignment = VerticalAlignment.Center };
+        for (int i = 0; i < 4; i++)
+        {
+            int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); ShowSizes(); } }); channels[i].Padding = new(0); channels[i].Height = TimeLine.Lane - 2; channels[i].Margin = new(0, 1, 0, 1); channels[i].FontSize = 13; channels[i].HorizontalContentAlignment = HorizontalAlignment.Center; names.Children.Add(channels[i]);
+            volumes[i] = new Bar(Look.Area[i], Look.Felt2, $"{(i == 3 ? "Mic" : Look.Names[i])} volume in this clip") { MaxHeight = TimeLine.Lane - 2, Margin = new(4, 1, 0, 1) }.Setup();
+            volumes[i].Changed += x => { if (sound is { } s) { s.Volume[c] = ClipVolume.Snap(x); s.Heard[c] = true; ShowChannels(); ShowSizes(); } };
+            percents[i] = Look.Label("", 13, Look.Soft); percents[i].Width = 42;
+            var lane = new DockPanel { Height = TimeLine.Lane }; DockPanel.SetDock(percents[i], Dock.Right); lane.Children.Add(percents[i]); lane.Children.Add(volumes[i]); sliders.Children.Add(lane);
+        }
         picture = Look.Button("", () => { withVideo = !withVideo; ShowPicture(); }); picture.Margin = new(0, 0, 0, 6); mutes.Children.Add(picture);
         picture.Padding = new(11, 8, 11, 8);
         play.VerticalAlignment = time.VerticalAlignment = VerticalAlignment.Top; time.Margin = new(14, 10, 14, 0);
         first.Children.Add(play); first.Children.Add(time); first.Children.Add(mutes);
-        var strip = new DockPanel(); names.Width = 104; DockPanel.SetDock(names, Dock.Left); strip.Children.Add(names); strip.Children.Add(line);
+        var strip = new DockPanel(); names.Width = 54; DockPanel.SetDock(names, Dock.Left); DockPanel.SetDock(sliders, Dock.Left); strip.Children.Add(names); strip.Children.Add(sliders); strip.Children.Add(line);
         controls.Children.Add(strip); controls.Children.Add(first);
         var second = new DockPanel { Margin = new(0, 8, 0, 6) };
         var buttons = new WrapPanel();
@@ -105,9 +114,8 @@ sealed class ClipsView : Grid, IDisposable
         bool more = v.Clips?.Saved != view?.Saved;
         view = v.Clips;
         bool on = view?.On == true;
-        record.Content = on ? "On" : "Off"; record.Background = on ? Look.Text : Look.Felt; record.Foreground = on ? Look.Room : Look.Text;
-        state.Text = !on ? "Nothing is being recorded." : Ffmpeg.Path is null ? "ffmpeg is missing, so clips cannot be recorded." : view!.Saving ? "Saving a clip. It shows up here in a moment." : view.Recording ? $"Keeping the last 3 minutes. {key} saves them." : "Starts when a game is open in the Game area.";
-        empty.Text = $"Press {key} while playing\nto save the last 3 minutes.";
+        state.Text = !on ? "Recording is off. Turn it on in Settings." : Ffmpeg.Path is null ? "ffmpeg is missing, so clips cannot be recorded." : view!.Saving ? "Saving a clip. It shows up here in a moment." : view.Recording ? $"Keeping the last {ClipLength.Say(view.Seconds)}. {key} saves a clip." : view.Always ? "Waiting to record the screen." : "Starts when a game is open in the Game area.";
+        empty.Text = $"Press {key} to save\nthe last {ClipLength.Say(view?.Seconds ?? ClipLength.Default)}.";
         if (more && IsVisible) Fill();
     }
 
@@ -247,23 +255,26 @@ sealed class ClipsView : Grid, IDisposable
     /// <summary>Plays without being heard.</summary>
     public void Quiet() => quiet = true;
     bool quiet;
-    internal void SoundOnly() { withVideo = false; if (sound is { } s) s.Heard[0] = true; ShowChannels(); ShowPicture(); }
+    internal void SoundOnly() { withVideo = false; if (sound is { } s) { s.Heard[0] = true; s.Volume[0] = .7; } ShowChannels(); ShowPicture(); }
     public double Drift => sound is { } s ? video.Position.TotalSeconds - s.Position : 0;
 
     static string Clock(double s) => $"{(int)s / 60}:{(int)s % 60:00}";
     void ShowTime() => time.Text = $"{Clock(line.At)}   cut of {Clock(line.To - line.From)}";
     void ShowChannels()
     {
-        var lanes = new List<(Brush, float[], bool)>();
+        var lanes = new List<(Brush, float[], float, bool)>();
         for (int i = 0; i < 4; i++)
         {
             // A channel without any sound in this clip takes no room.
             bool there = sound is { } s && i < s.Levels.Length && s.Levels[i].Length > 0, on = sound is { } x && i < x.Heard.Length && x.Heard[i];
-            channels[i].Visibility = there ? Visibility.Visible : Visibility.Collapsed;
+            channels[i].Visibility = ((UIElement)volumes[i].Parent).Visibility = there ? Visibility.Visible : Visibility.Collapsed;
             if (!there) continue;
-            lanes.Add((Look.Area[i], sound!.Levels[i], on));
+            double volume = sound!.Volume[i];
+            lanes.Add((Look.Area[i], sound.Levels[i], ClipVolume.Gain(volume), on));
+            volumes[i].Value = volume; volumes[i].Opacity = on ? 1 : .45;
+            volumes[i].ToolTip = $"{ClipVolume.Percent(volume)}%. The middle is the volume it was recorded at.";
             string name = i == 3 ? "Mic" : Look.Names[i];
-            channels[i].Content = on ? name : name + " muted"; channels[i].Background = on ? Look.Area[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
+            channels[i].Content = name; percents[i].Text = on ? $"{ClipVolume.Percent(volume)}%" : "muted"; channels[i].Background = on ? Look.Area[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
             channels[i].ToolTip = on ? $"Mute {name}" : $"Unmute {name}";
         }
         line.Show(lanes);
@@ -279,7 +290,7 @@ sealed class ClipsView : Grid, IDisposable
     void ShowSizes()
     {
         if (exporting is not null) return;
-        bool silent = sound is { } heard && !heard.Heard.Contains(true);
+        bool silent = sound is { } heard && !heard.Heard.Where((on, i) => on && heard.Volume[i] > 0).Any();
         mp3.IsEnabled = !silent;
         if (!withVideo) { note.Text = silent ? "Every channel is muted. Turn one on to export the sound." : $"Only the sound, about {Math.Max(.1, (line.To - line.From) * .024):F1} MB."; return; }
         double seconds = Math.Max(.5, line.To - line.From);
@@ -289,7 +300,7 @@ sealed class ClipsView : Grid, IDisposable
     async void Export(int mb)
     {
         if (open is null || sound is not { } s || exporting is not null) return;
-        var job = new ExportJob(open, Exporter.NameFor(open, mb, withVideo), line.From, line.To, [.. s.Heard], mb, withVideo);
+        var job = new ExportJob(open, Exporter.NameFor(open, mb, withVideo), line.From, line.To, [.. s.Heard], mb, withVideo, s.Gains);
         using var stop = exporting = new(); exportSource = job.Input;
         foreach (var b in exports.Append(mp3).Append(picture)) b.IsEnabled = false;
         cancelExport.Visibility = Visibility.Visible; showFile.Visibility = Visibility.Collapsed; note.Text = "Exporting…";

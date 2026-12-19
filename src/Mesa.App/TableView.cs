@@ -56,13 +56,13 @@ sealed class TableView : FrameworkElement
         bool first = view is null;
         if (ReferenceEquals(v, view)) return;
         view = v;
-        if (v is null) { if (lastLook != "") { lastLook = ""; chips.Clear(); InvalidateVisual(); } return; }
+        if (v is null) { if (lastLook != "") { lastLook = ""; chips.Clear(); InvalidateVisual(); Rings.InvalidateVisual(); } return; }
         for (int i = 0; i < 3; i++) if (ball != i && Environment.TickCount64 > holdUntil) { target[i] = VolumeOf(i); if (first) shown[i] = target[i]; }
         var look = $"{v.Status}{v.Master:F2}{v.MasterMuted}{string.Join(',', v.Channels.Select(c => c.Muted))}{string.Join('|', v.Programs)}";
         if (look == lastLook) return;
         lastLook = look;
         Arrange(v.Programs);
-        InvalidateVisual();
+        InvalidateVisual(); Rings.InvalidateVisual();
     }
 
     void Arrange(IReadOnlyList<ProgramInfo> programs)
@@ -106,10 +106,11 @@ sealed class TableView : FrameworkElement
         return Math.Abs(rise) < .004f ? level : shown + rise * (float)(1 - Math.Exp(-seconds / (rise > 0 ? .025 : .09)));
     }
 
-    /// <summary>Only the rings change on most frames, so they are drawn apart from the rest.</summary>
+    /// <summary>Only the rings change on most frames, so they are drawn apart from the rest. The names of the programs go on top of them.</summary>
     public sealed class RingLayer(TableView table) : FrameworkElement
     {
         readonly Pen[] Pens = [.. Look.Channel.Select(b => { var p = new Pen(b, 2); p.Freeze(); return p; })];
+        readonly Dictionary<(string, double), FormattedText> names = [];
         public int Frames { get; private set; }
         protected override void OnRender(DrawingContext d)
         {
@@ -119,6 +120,13 @@ sealed class TableView : FrameworkElement
             foreach (var (program, at) in table.chips)
                 if (program.Channel is { } c && !ReferenceEquals(program, table.carried) && table.programLevels.GetValueOrDefault(program.Name) is > .01f and var level)
                 { double r = Chip + 1 + level * ChipSwing; d.DrawEllipse(null, Pens[(int)c], at, r, r); }
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            foreach (var (program, at) in table.chips)
+            {
+                if (ReferenceEquals(program, table.carried)) continue;
+                if (!names.TryGetValue((program.Name, dpi), out var t)) names[(program.Name, dpi)] = t = Text(Short(program.Name), 12, Look.Text, dpi);
+                Put(d, t, at + NameBelow);
+            }
             d.Pop();
         }
     }
@@ -147,7 +155,7 @@ sealed class TableView : FrameworkElement
         hand = p;
         for (int i = 0; i < 3; i++)
             if ((p - At(i)).Length <= Ball) { Select(i); if (twice) ToggleMute(i); else { ball = i; grab = Along(i, p) - TableGeometry.Radius(shown[i]); CaptureMouse(); } return; }
-        foreach (var c in chips) if ((p - c.At).Length <= Chip + 3) { carried = c.Program; CaptureMouse(); InvalidateVisual(); return; }
+        foreach (var c in chips) if ((p - c.At).Length <= Chip + 3) { carried = c.Program; CaptureMouse(); InvalidateVisual(); Rings.InvalidateVisual(); return; }
         if ((p - Centre).Length <= Hub) { if (twice) Changed?.Invoke(new("mute", null, view.MasterMuted ? 0 : 1)); else { ball = 4; hubFrom = p.Y; hubStart = view.Master; CaptureMouse(); } return; }
         if (AreaAt(p) is >= 0 and var area) Select(area);
     }
@@ -178,7 +186,7 @@ sealed class TableView : FrameworkElement
         ReleaseMouseCapture();
         LetGo();
     }
-    void LetGo() { ball = -1; carried = null; InvalidateVisual(); }
+    void LetGo() { ball = -1; carried = null; InvalidateVisual(); Rings.InvalidateVisual(); }
     protected override void OnLostMouseCapture(MouseEventArgs e) => LetGo();
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
@@ -231,7 +239,7 @@ sealed class TableView : FrameworkElement
             Write(d, "Off the table", 14, Look.Soft, new(82, 642));
         }
         if (view?.Programs.Count(p => p.Channel is null) is { } rest && rest > Outside) Write(d, $"+{rest - Outside}", 14, Look.Soft, new(560, 642));
-        foreach (var c in chips) if (!ReferenceEquals(c.Program, carried)) DrawChip(d, c.Program, c.At);
+        foreach (var c in chips) if (!ReferenceEquals(c.Program, carried)) DrawIcon(d, c.Program, c.At);
         d.DrawEllipse(Look.Text, new(Look.Room, 7), Centre, Hub, Hub);
         double master = view?.Master ?? 0;
         if (master >= .999) d.DrawEllipse(null, new(Look.Room, 4), Centre, 47, 47);
@@ -242,19 +250,18 @@ sealed class TableView : FrameworkElement
         }
         Write(d, "Master", 15, Look.Room, Centre + new Vector(0, -13));
         Write(d, view?.Status == EngineStatus.WaitingForHeadphones ? "no device" : view?.MasterMuted == true ? "muted" : $"{master * 100:F0}", view?.Status == EngineStatus.WaitingForHeadphones ? 15 : 23, Look.Room, Centre + new Vector(0, 11));
-        if (carried is not null) DrawChip(d, carried, hand);
+        if (carried is not null) { DrawIcon(d, carried, hand); Write(d, Short(carried.Name), 12, Look.Text, hand + NameBelow); }
         d.Pop();
     }
 
-    void DrawChip(DrawingContext d, ProgramInfo p, Point at)
+    static readonly Vector NameBelow = new(0, Chip + 9);
+    static string Short(string name) => name.Length > 9 ? name[..8] + "…" : name;
+    void DrawIcon(DrawingContext d, ProgramInfo p, Point at)
     {
         d.DrawEllipse(Look.Text, p.NeedsReopen && p.Channel is not null ? new(Look.Channel[2], 4) : null, at, Chip, Chip);
         if (AppIcons.Get(p.Path) is { } icon) d.DrawImage(icon, new(at.X - 13, at.Y - 13, 26, 26)); else Write(d, p.Name[..1].ToUpperInvariant(), 20, Look.Room, at);
-        Write(d, p.Name.Length > 9 ? p.Name[..8] + "…" : p.Name, 12, Look.Text, at + new Vector(0, Chip + 9));
     }
-    void Write(DrawingContext d, string s, double size, Brush b, Point c)
-    {
-        var t = new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new(Look.Font, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        d.DrawText(t, new(c.X - t.Width / 2, c.Y - t.Height / 2));
-    }
+    void Write(DrawingContext d, string s, double size, Brush b, Point c) => Put(d, Text(s, size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip), c);
+    static FormattedText Text(string s, double size, Brush b, double dpi) => new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new(Look.Font, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), size, b, dpi);
+    static void Put(DrawingContext d, FormattedText t, Point c) => d.DrawText(t, new(c.X - t.Width / 2, c.Y - t.Height / 2));
 }

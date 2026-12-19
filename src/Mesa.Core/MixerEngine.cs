@@ -22,14 +22,28 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     /// <summary>The running program of the game channel, if any.</summary>
     public (uint Pid, string Name)? Game => captured.Where(c => c.Value.Source.Channel == ChannelId.Game).Select(c => ((uint, string)?)(c.Value.Root, c.Key)).FirstOrDefault();
     public bool IsOn { get; private set; }
+    /// <summary>Another Windows user is in front. Only the one in front mixes, as they share the same devices.</summary>
+    public bool Away { get; private set; }
     public bool NeedsRestore => state.NeedsRestore;
     public MesaState State => state;
     public void Save() => store.Save(state);
     public EngineSnapshot Snapshot { get; private set; } = new(EngineStatus.Off, null, [], []);
 
+    /// <summary>Stops when this user goes to the background, and comes back with fresh captures if it was on.</summary>
+    /// <returns>True at the moment this user is back.</returns>
+    public bool SetHere(bool here)
+    {
+        if (here != Away) return false;
+        if (!here) { if (IsOn) Stop(EngineStatus.Off); Away = true; log("another user is in front"); return false; }
+        Away = false;
+        log("this user is back");
+        if (state.On) Start();
+        return true;
+    }
+
     public void Start()
     {
-        if (IsOn) return;
+        if (IsOn || Away) return;
         RestorePending();
         var outputs = audio.Outputs();
         UpdateOrder(outputs);
@@ -221,6 +235,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     /// <summary>Follows programs and devices that come and go. Meant to run about once a second.</summary>
     public void Refresh()
     {
+        if (Away) { RestorePending(); return; }
         var outputs = audio.Outputs();
         UpdateOrder(outputs);
         if (IsOn && outputs.All(d => d.Id != cable?.Id)) { Stop(EngineStatus.NeedsCable); return; }

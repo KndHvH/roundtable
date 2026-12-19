@@ -59,7 +59,10 @@ unsafe class ProcLoopback {
     try {
       while (!stop()) {
         ev.WaitOne(50);
-        while (cap.GetNextPacketSize(out uint n) >= 0 && n > 0) {
+        while (true) {
+          // Windows ends captures when another user signs in or its sound restarts. The error has to get out, so that a new one is opened.
+          Ck(cap.GetNextPacketSize(out uint n), "GetNextPacketSize");
+          if (n == 0) break;
           Ck(cap.GetBuffer(out var d, out uint f, out uint fl, out _, out _), "GetBuffer");
           if (f == 0) break; // Windows can announce a packet and then have nothing to give
           int c = (int)f * 2;

@@ -61,8 +61,9 @@ unsafe class ProcLoopback {
         ev.WaitOne(50);
         while (cap.GetNextPacketSize(out uint n) >= 0 && n > 0) {
           Ck(cap.GetBuffer(out var d, out uint f, out uint fl, out _, out _), "GetBuffer");
+          if (f == 0) break; // Windows can announce a packet and then have nothing to give
           int c = (int)f * 2;
-          if ((fl & 2) != 0) Array.Clear(buf, 0, c); else Marshal.Copy(d, buf, 0, c);
+          if ((fl & 2) != 0 || d == IntPtr.Zero) Array.Clear(buf, 0, c); else Marshal.Copy(d, buf, 0, c);
           cap.ReleaseBuffer(f); onData(buf.AsSpan(0, c));
         }
       }

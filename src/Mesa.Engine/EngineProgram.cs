@@ -1,25 +1,29 @@
 using Mesa.Core;
 namespace Mesa.Engine;
 
-/// <summary>The parts of Mesa without a window. The same program file is started again for each of them.</summary>
+/// <summary>The parts of the app without a window. The same program file is started again for each of them.</summary>
 public static class EngineProgram
 {
-    public const string Engine = "--engine";
+    // SignIn is what Windows runs for every user after an install for everyone.
+    public const string Engine = "--engine", SignIn = "--signin";
 
     /// <summary>Returns null when the arguments are not for the engine.</summary>
     public static int? Run(string[] args)
     {
-        string state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mesa", "state.json");
+        string state = Path.Combine(AppFolder.Path, "state.json");
         int? code = null;
         // Windows audio objects are used from this one multithreaded-apartment thread.
         Func<int>? work = args switch
         {
             [Engine] => () => new Host(state).Run(),
+            [SignIn] => () => Autostart.Refused ? 0 : new Host(state).Run(),
+            ["--quit"] => QuitSignal.Send,
             ["--guard", var pid, var path] => () => Guard.WaitThenRestore(int.Parse(pid), path),
             ["--restore"] => () => Guard.Restore(state),
 #if DEBUG
             ["--cliptest", var folder, var report] => () => ClipTest(folder, report),
             ["--speakertest", var report] => () => SpeakerTest(report),
+            ["--mictest", var report] => () => MicTest(report),
             ["--noisetest", var report] => () => NoiseTest.Run(report),
             ["--selftest", var process, var path, var seconds] => () => SelfTest.Run(process, path, int.Parse(seconds)),
 #endif
@@ -44,7 +48,7 @@ public static class EngineProgram
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string? file = null;
         bool asked = false, done = false;
-        r.Follow(((uint)Environment.ProcessId, "Mesa test"));
+        r.Follow(((uint)Environment.ProcessId, "Roundtable test"));
         while (!done && clock.Elapsed.TotalSeconds < 45)
         {
             while (n * 480 / 48000.0 < clock.Elapsed.TotalSeconds)
@@ -69,6 +73,16 @@ public static class EngineProgram
         Note($"replay files left: {Directory.Exists(Path.Combine(folder, "replay"))}");
         File.WriteAllLines(report, lines);
         return file is null ? 1 : 0;
+    }
+
+    // Chooses again the microphone that is already chosen, so nothing changes.
+    static int MicTest(string report)
+    {
+        var before = Microphone.CurrentId();
+        if (before is not null) Microphone.SetDefault(before, NAudio.CoreAudioApi.Role.Communications);
+        var after = Microphone.CurrentId();
+        File.WriteAllText(report, $"same {before == after}, any {before is not null}, connected {Microphone.Connected().Count}");
+        return before is not null && before == after ? 0 : 1;
     }
 
     // Writes back the volume that is already there, so nothing is heard.

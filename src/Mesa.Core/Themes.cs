@@ -13,7 +13,7 @@ public static class Themes
         new("Forest", "#0d2b27", "#194540", "#23564f", "#3f8074", "#f0f8ee", "#a6ccbf", "#ffb59a", "#ff7d63", "#93d6ff", "#f2d45c"),
         new("Daylight", "#edf1fa", "#d3dcf1", "#c0cce9", "#8798c8", "#1b2350", "#505a88", "#b32d66", "#bd4310", "#1463b0", "#856000"),
     ];
-    static string DefaultFile { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mesa", "theme.txt");
+    static string DefaultFile { get; } = Path.Combine(AppFolder.Path, "theme.txt");
 
     /// <summary>The chosen theme, or the first one when nothing valid was chosen.</summary>
     public static Theme Load(string? file = null)

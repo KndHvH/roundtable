@@ -25,10 +25,10 @@ sealed class Desktop : Form
         this.onHotkey = onHotkey;
         ShowInTaskbar = false;
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Open Mesa", null, (_, _) => open());
+        menu.Items.Add("Open Roundtable", null, (_, _) => open());
         menu.Items.Add("Turn on or off", null, (_, _) => toggle());
         menu.Items.Add("Quit", null, (_, _) => quit());
-        tray = new() { Icon = DrawIcon(), Text = "Mesa", Visible = true, ContextMenuStrip = menu };
+        tray = new() { Icon = DrawIcon(), Text = "Roundtable", Visible = true, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => open();
         _ = Handle;
         _ = notice.Handle;

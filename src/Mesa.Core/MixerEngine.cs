@@ -312,7 +312,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         {
             uint root = audio.RootOf(speaker);
             if (root == 0) return true;
-            var source = Mixer.AddSource(channel.Value);
+            var source = Mixer.AddSource(channel.Value, name);
             try { captured[name] = c = new() { Root = root, Source = source, Capture = audio.Capture(root, source.Write) }; }
             catch { Mixer.RemoveSource(source); throw; }
             log($"{name}: capturing {root}");

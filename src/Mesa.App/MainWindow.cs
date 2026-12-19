@@ -19,7 +19,10 @@ sealed class MainWindow : Window
     readonly Button power, output, mute, micButton, noiseToggle, autostart;
     readonly Bar noise = new Bar(Look.Text, Look.Felt2, "Noise filter strength") { MinWidth = 160, Margin = new(12, 0, 0, 0) }.Setup();
     readonly float[] lastNoise = [.8f, .8f, .8f];
-    readonly StackPanel programs = new(), effects = new(), order = new() { Margin = new(0, 8, 0, 0) };
+    readonly StackPanel programs = new(), effects = new(), order = new() { Margin = new(0, 8, 0, 0) }, micOrder = new() { Margin = new(0, 8, 0, 0) };
+    readonly TextBlock updateTitle = Look.Label("", 24, null, true), updateNote = Look.Label("", 15, Look.Soft);
+    readonly Button updateNow;
+    Button? updateTab;
     readonly WrapPanel presets = new() { Margin = new(0, 8, 0, 8) }, themes = new();
     readonly List<(Button Tab, UIElement Page)> tabs = [];
     readonly Dictionary<string, Button> keyButtons = [];
@@ -29,7 +32,7 @@ sealed class MainWindow : Window
     readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     Popup? programMenu;
     EngineView? view;
-    string orderKey = "", programsKey = "", presetsKey = "";
+    string micKey = "", orderKey = "", programsKey = "", presetsKey = "";
     string? recording;
     bool animating, picked = true;
     TimeSpan lastFrame;
@@ -39,7 +42,7 @@ sealed class MainWindow : Window
     public MainWindow(Func<EngineView?> read, Action<Command> send, bool forceFront = false)
     {
         this.read = read; this.send = send; this.forceFront = forceFront;
-        Title = "Mesa"; Width = 1180; Height = 780; MinWidth = 900; MinHeight = 640; Background = Look.Room; Foreground = Look.Text; FontFamily = Look.Font; FontSize = 16;
+        Title = "Roundtable"; Width = 1180; Height = 780; MinWidth = 900; MinHeight = 640; Background = Look.Room; Foreground = Look.Text; FontFamily = Look.Font; FontSize = 16;
         power = Look.Button("Turn on", () => send(new(view?.On == true ? "stop" : "start")), Look.Text, Look.Room);
         output = Look.Button("", () => { if (view is { } v) Picker.Open(output!, v.Outputs.Select(d => (d.Name, d.Id == v.Headphones?.Id, (Action)(() => send(new("output", null, 0, d.Id)))))); });
         mute = Look.Button("", () => { if (view is { } v) send(new("mute", (ChannelId)table.Selected, v.Channels[table.Selected].Muted ? 0 : 1)); });
@@ -51,23 +54,26 @@ sealed class MainWindow : Window
         table.Changed += send;
         table.SelectionChanged += () => { picked = true; OpenTab(0); Tick(); };
 
+        updateNow = Look.Button("Update now", Updater.Install, Look.Text, Look.Room);
+
         clips = new(send) { Visibility = Visibility.Collapsed };
         clipsButton = Look.Button("Clips", () => OpenClips(clips.Visibility != Visibility.Visible)); clipsButton.Margin = new(24, 0, 0, 0);
         var top = new DockPanel { Margin = new(30, 20, 30, 0) };
-        var brand = Look.Label("Mesa", 28, null, true);
+        var brand = Look.Label("Roundtable", 28, null, true);
         DockPanel.SetDock(power, Dock.Right); DockPanel.SetDock(output, Dock.Right); DockPanel.SetDock(micButton, Dock.Right);
         power.Margin = output.Margin = new(12, 0, 0, 0); status.Margin = new(28, 0, 20, 0);
         foreach (var u in new UIElement[] { brand, power, output, micButton, clipsButton, status }) top.Children.Add(u);
 
         var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 12) };
         var pages = new Grid { MinHeight = 480 };
-        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Settings", SettingsPage()) })
+        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Settings", SettingsPage()), ("Update", UpdatePage()) })
         {
             int index = tabs.Count;
             var b = Look.Button(name, () => OpenTab(index), Brushes.Transparent);
             b.Margin = new(0, 0, 8, 0); b.FontSize = 18;
             tabs.Add((b, page)); tabRow.Children.Add(b); pages.Children.Add(page);
         }
+        updateTab = tabs[^1].Tab; updateTab.Visibility = Visibility.Collapsed; ShowUpdate();
         OpenTab(0);
         var side = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(34, 0, 0, 0) };
         side.Children.Add(tabRow); side.Children.Add(pages);
@@ -101,6 +107,7 @@ sealed class MainWindow : Window
     void OnTimer()
     {
         if (WindowState == WindowState.Minimized) return;
+        ShowUpdate();
         bool wasAway = view is null;
         Tick();
         if (wasAway && view is not null) Pace(); // a new engine does not know our rate yet
@@ -125,7 +132,7 @@ sealed class MainWindow : Window
         return clips;
     }
 
-    public void OpenTab(int i) { StopRecording(); for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Collapsed; tabs[k].Tab.Foreground = k == i ? Look.Text : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
+    public void OpenTab(int i) { StopRecording(); for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Collapsed; tabs[k].Tab.Foreground = k == i ? Look.Text : tabs[k].Tab == updateTab ? Look.Pink : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
 
     StackPanel ChannelPage()
     {
@@ -165,12 +172,34 @@ sealed class MainWindow : Window
         return p;
     }
 
+    StackPanel UpdatePage()
+    {
+        var p = new StackPanel();
+        var about = Look.Label($"You have {Updater.Current.ToString(2)}. Roundtable closes, updates and opens again. Your settings and clips stay.", 16, Look.Soft); about.Margin = new(0, 4, 0, 18);
+        updateNow.HorizontalAlignment = HorizontalAlignment.Left; updateNote.Margin = new(0, 12, 0, 0);
+        AutomationProperties.SetLiveSetting(updateNote, AutomationLiveSetting.Polite);
+        foreach (var u in new UIElement[] { updateTitle, about, updateNow, updateNote }) p.Children.Add(u);
+        return p;
+    }
+    /// <summary>The tab only exists while there is something newer to install.</summary>
+    void ShowUpdate()
+    {
+        if (Updater.Found is not { } found) return;
+        updateTab!.Visibility = Visibility.Visible;
+        updateTitle.Text = $"Version {found.Version} is here";
+        bool exporting = clips.Exporting;
+        updateNow.IsEnabled = !Updater.Busy && !exporting;
+        updateNote.Text = exporting && !Updater.Busy ? "Wait for the clip that is being exported." : Updater.Note;
+    }
+
     StackPanel SettingsPage()
     {
         var p = new StackPanel();
-        p.Children.Add(Look.Label("Priority order", 24, null, true));
+        p.Children.Add(Look.Label("Sound output priority", 24, null, true));
         var note = Look.Label("If the first one drops, sound moves to the next. When it returns, so does the sound.", 15, Look.Soft); note.TextWrapping = TextWrapping.Wrap;
         p.Children.Add(note); p.Children.Add(order);
+        var micTitle = Look.Label("Microphone priority", 24, null, true); micTitle.Margin = new(0, 24, 0, 0); p.Children.Add(micTitle);
+        p.Children.Add(Look.Label("Windows uses the first one that is connected. Programs set to the default microphone follow it.", 15, Look.Soft)); p.Children.Add(micOrder);
         var row = new DockPanel { Margin = new(0, 26, 0, 0) };
         DockPanel.SetDock(autostart, Dock.Right); row.Children.Add(autostart); row.Children.Add(Look.Label("Start with Windows", 17, null, true));
         p.Children.Add(row);
@@ -206,23 +235,27 @@ sealed class MainWindow : Window
     void ShowOrder(EngineView v)
     {
         autostart.Content = v.Autostart ? "On" : "Off"; autostart.Background = v.Autostart ? Look.Text : Look.Felt; autostart.Foreground = v.Autostart ? Look.Room : Look.Text;
-        var list = v.Order ?? [];
-        var key = v.On + v.Headphones?.Id + string.Join("|", list) + "/" + string.Join("|", v.Outputs);
-        if (key == orderKey) return;
-        orderKey = key; order.Children.Clear();
+        FillOrder(order, ref orderKey, v.Order ?? [], [.. v.Outputs.Select(o => o.Id)], v.On ? v.Headphones?.Id : null, "Playing now", "outputup");
+        if (v.Mics is { } m) FillOrder(micOrder, ref micKey, m.Order, m.Connected, m.Current, "In use", "micup");
+    }
+    void FillOrder(StackPanel panel, ref string shown, IReadOnlyList<OutputDevice> list, string[] connected, string? current, string inUse, string raise)
+    {
+        var key = current + "/" + string.Join("|", list) + "/" + string.Join("|", connected);
+        if (key == shown) return;
+        shown = key; panel.Children.Clear();
         for (int i = 0; i < list.Count; i++)
         {
             var d = list[i];
-            bool here = v.Outputs.Any(o => o.Id == d.Id), playing = v.On && d.Id == v.Headphones?.Id;
+            bool here = connected.Contains(d.Id), playing = d.Id == current;
             var row = new DockPanel { Margin = new(0, 8, 0, 0), MinHeight = 44 };
-            var up = Look.Button("Move up", () => send(new("outputup", null, 0, d.Id))); up.Padding = new(12, 5, 12, 5); up.FontSize = 15;
+            var up = Look.Button("Move up", () => send(new(raise, null, 0, d.Id))); up.Padding = new(12, 5, 12, 5); up.FontSize = 15;
             AutomationProperties.SetName(up, "Move up " + d.Name);
             if (i > 0) { DockPanel.SetDock(up, Dock.Right); row.Children.Add(up); }
             var number = Look.Label($"{i + 1}", 26, here ? Look.Text : Look.Soft, true); number.Width = 34; DockPanel.SetDock(number, Dock.Left); row.Children.Add(number);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(Look.Label(d.Name, 16, here ? Look.Text : Look.Soft));
-            text.Children.Add(Look.Label(playing ? "Playing now" : here ? "Ready" : "Disconnected", 14, playing ? Look.Channel[2] : Look.Soft));
-            row.Children.Add(text); order.Children.Add(row);
+            text.Children.Add(Look.Label(playing ? inUse : here ? "Ready" : "Disconnected", 14, playing ? Look.Channel[2] : Look.Soft));
+            row.Children.Add(text); panel.Children.Add(row);
         }
     }
 
@@ -261,11 +294,11 @@ sealed class MainWindow : Window
         if (view is not { } v) { status.Text = "Starting the sound engine…"; return; }
         status.Text = v.Status switch
         {
-            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reopen the programs marked with a ring." : v.Simple ? "Only volume and mute work on this output." : "",
+            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reopen the programs with a ring that stays still." : v.Simple ? "Only volume and mute work on this output." : "",
             EngineStatus.WaitingForHeadphones => "Headphones disconnected. Sound returns when they connect.",
             EngineStatus.NoHeadphones => "No sound output. Connect headphones or speakers.",
             EngineStatus.NeedsSecondOutput => "A second active output is needed, such as the monitor's sound. Enable it in Windows Settings, Sound.",
-            EngineStatus.SinkLost => "The monitor turned off, so Mesa stopped and gave the sound back. It returns with the monitor.",
+            EngineStatus.SinkLost => "The monitor turned off, so Roundtable stopped and gave the sound back. It returns with the monitor.",
             EngineStatus.Failed => "Could not turn on, and everything was put back. Try again.",
             _ => "Off. Your sound is as Windows left it."
         };
@@ -290,7 +323,7 @@ sealed class MainWindow : Window
         if (!noise.Dragging) noise.Value = lastNoise[s];
         noise.Opacity = ch.Noise > 0 ? 1 : .45;
         noiseToggle.Content = ch.Noise > 0 ? "Removing noise" : "Remove noise"; noiseToggle.Background = ch.Noise > 0 ? Look.Text : Look.Felt; noiseToggle.Foreground = ch.Noise > 0 ? Look.Room : Look.Text;
-        noiseNote.Text = v.Simple ? "Noise filter and equalizer do not work on this output." : ch.NoiseFailed ? "The filter did not open. Reinstall Mesa." : s == (int)ChannelId.Chat ? "Cleans up the noise of people talking to you." : "Keeps only voices: music and effects go away too.";
+        noiseNote.Text = v.Simple ? "Noise filter and equalizer do not work on this output." : ch.NoiseFailed ? "The filter did not open. Reinstall Roundtable." : s == (int)ChannelId.Chat ? "Cleans up the noise of people talking to you." : "Keeps only voices: music and effects go away too.";
         var pk = s + string.Join(",", ch.Gains);
         if (pk == presetsKey) return;
         presetsKey = pk; presets.Children.Clear();

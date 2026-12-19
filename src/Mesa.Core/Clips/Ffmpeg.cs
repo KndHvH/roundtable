@@ -4,7 +4,11 @@ namespace Mesa.Core.Clips;
 /// <summary>The video program used for recording and exporting. It always runs as a separate process.</summary>
 public static class Ffmpeg
 {
-    public static string Folder { get; } = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Mesa");
+    public static string Folder { get; } = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Roundtable");
+    /// <summary>Clips saved while the app was called Mesa stay where they are.</summary>
+    static string LegacyFolder { get; } = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Mesa");
+    /// <summary>Every saved clip.</summary>
+    public static IEnumerable<FileInfo> Clips() => new[] { Folder, LegacyFolder }.Where(Directory.Exists).SelectMany(f => new DirectoryInfo(f).GetFiles("*.mp4"));
     public static string? Path { get; } = new[] { AppContext.BaseDirectory }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
         .Select(d => { try { return System.IO.Path.Combine(d.Trim('"'), "ffmpeg.exe"); } catch (ArgumentException) { return ""; } }).FirstOrDefault(File.Exists);
 

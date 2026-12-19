@@ -16,6 +16,7 @@ sealed class TableView : FrameworkElement
     readonly Brush[] Track = [.. Look.Channel.Select(b => Tint(b, .3))], Calm = [.. Look.Channel.Select(b => Tint(b, .13))], Chosen = [.. Look.Channel.Select(b => Tint(b, .24))], Target = [.. Look.Channel.Select(b => Tint(b, .45))];
     static readonly Geometry[] Wedges = [.. Angles.Select(Wedge)];
     readonly float[] shown = new float[3], target = new float[3], levels = new float[3];
+    readonly Dictionary<string, float> programLevels = [];
     readonly List<(ProgramInfo Program, Point At)> chips = [];
     EngineView? view;
     string lastLook = "-";
@@ -83,12 +84,25 @@ sealed class TableView : FrameworkElement
         {
             float gap = target[i] - shown[i];
             if (gap != 0) { shown[i] = Math.Abs(gap) < .002f ? target[i] : shown[i] + gap * (float)(1 - Math.Exp(-seconds / .05)); moved = true; }
-            float level = playing ? MathF.Sqrt(Math.Min(1, view!.Channels[i].Level)) : 0, rise = level - levels[i];
-            if (rise != 0) { levels[i] = Math.Abs(rise) < .004f ? level : levels[i] + rise * (float)(1 - Math.Exp(-seconds / (rise > 0 ? .025 : .09))); rings = true; }
+            float now = Toward(levels[i], playing ? view!.Channels[i].Level : 0, seconds);
+            if (now != levels[i]) { levels[i] = now; rings = true; }
+        }
+        foreach (var (program, _) in chips)
+        {
+            float was = programLevels.GetValueOrDefault(program.Name), now = Toward(was, playing && program.Channel is not null ? view!.Levels?.GetValueOrDefault(program.Name) ?? 0 : 0, seconds);
+            if (now != was) { programLevels[program.Name] = now; rings = true; }
         }
         if (moved) InvalidateVisual();
         if (moved || rings) Rings.InvalidateVisual();
         return moved || rings;
+    }
+
+    /// <summary>One step of a ring: quick to grow, slow to shrink.</summary>
+    static float Toward(float shown, float level, double seconds)
+    {
+        level = MathF.Sqrt(Math.Min(1, level));
+        float rise = level - shown;
+        return Math.Abs(rise) < .004f ? level : shown + rise * (float)(1 - Math.Exp(-seconds / (rise > 0 ? .025 : .09)));
     }
 
     /// <summary>Only the rings change on most frames, so they are drawn apart from the rest.</summary>
@@ -101,6 +115,8 @@ sealed class TableView : FrameworkElement
             Frames++;
             d.PushTransform(new MatrixTransform(table.Fit));
             for (int i = 0; i < 3; i++) if (table.levels[i] > .01) { double r = Ball + 1 + table.levels[i] * 18; d.DrawEllipse(null, Pens[i], table.At(i), r, r); }
+            foreach (var (program, at) in table.chips)
+                if (program.Channel is { } c && !ReferenceEquals(program, table.carried) && table.programLevels.GetValueOrDefault(program.Name) is > .01f and var level) { double r = Chip + 2 + level * 7; d.DrawEllipse(null, Pens[(int)c], at, r, r); }
             d.Pop();
         }
     }
@@ -229,7 +245,7 @@ sealed class TableView : FrameworkElement
     {
         d.DrawEllipse(Look.Text, p.NeedsReopen && p.Channel is not null ? new(Look.Channel[2], 4) : null, at, Chip, Chip);
         if (AppIcons.Get(p.Path) is { } icon) d.DrawImage(icon, new(at.X - 13, at.Y - 13, 26, 26)); else Write(d, p.Name[..1].ToUpperInvariant(), 20, Look.Room, at);
-        Write(d, p.Name.Length > 9 ? p.Name[..8] + "…" : p.Name, 12, Look.Text, at + new Vector(0, Chip + 9));
+        Write(d, p.Name.Length > 9 ? p.Name[..8] + "…" : p.Name, 12, Look.Text, at + new Vector(0, Chip + (p.Channel is null ? 9 : 16))); // room for the ring
     }
     void Write(DrawingContext d, string s, double size, Brush b, Point c)
     {

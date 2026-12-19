@@ -5,11 +5,15 @@ namespace Mesa.Engine;
 /// <summary>A second process that puts Windows back if the engine disappears for any reason.</summary>
 static class Guard
 {
+    static Process? running;
+    /// <summary>One guard lasts as long as this process, however often the mixer is turned off and on.</summary>
     public static void Spawn(string statePath)
     {
+        if (running is { HasExited: false }) return;
+        running?.Dispose();
         var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in new[] { "--guard", Environment.ProcessId.ToString(), statePath }) info.ArgumentList.Add(a);
-        using var p = Process.Start(info) ?? throw new InvalidOperationException("guard did not start");
+        running = Process.Start(info) ?? throw new InvalidOperationException("guard did not start");
     }
 
     public static int WaitThenRestore(int pid, string statePath)

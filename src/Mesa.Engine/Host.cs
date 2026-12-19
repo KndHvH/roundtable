@@ -145,6 +145,9 @@ sealed class Host(string statePath)
     readonly Stopwatch sinceLaunch = Stopwatch.StartNew();
     void Poll()
     {
+        // Right after coming back, the sound of Windows may take a moment, as after a start.
+        if (engine.SetHere(UserSession.InFront())) sinceLaunch.Restart();
+        if (engine.Away) { engine.Refresh(); Do(recorder.Idle); return; }
         Do(() => Cable.KeepFromDefault(engine.State.OutputOrder, engine.State.MicOrder));
         // Right after Windows starts, its sound service may not be ready.
         if (!engine.IsOn && engine.State.On && sinceLaunch.Elapsed.TotalSeconds < 60) Do(engine.Start);

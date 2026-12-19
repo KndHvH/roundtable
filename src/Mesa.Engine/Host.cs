@@ -216,9 +216,5 @@ sealed class Host(string statePath)
         if (t != HotkeyTarget.Mic) engine.Mixer[(ChannelId)t].Volume = volume;
     }
 
-    void OpenWindow()
-    {
-        var app = Path.Combine(AppContext.BaseDirectory, "Mesa.exe");
-        if (File.Exists(app)) Process.Start(app)?.Dispose(); else log.Write("window not found");
-    }
+    static void OpenWindow() => Process.Start(Environment.ProcessPath!)?.Dispose();
 }

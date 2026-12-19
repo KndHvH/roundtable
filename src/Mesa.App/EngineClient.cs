@@ -37,7 +37,6 @@ sealed class EngineClient
 
     static void Launch()
     {
-        var exe = Path.Combine(AppContext.BaseDirectory, "Mesa.Engine.exe");
-        if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })?.Dispose();
+        Process.Start(new ProcessStartInfo(Environment.ProcessPath!, Engine.EngineProgram.Engine) { UseShellExecute = false })?.Dispose();
     }
 }

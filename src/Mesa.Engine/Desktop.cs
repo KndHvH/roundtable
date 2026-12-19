@@ -64,15 +64,7 @@ sealed class Desktop : Form
         Application.ExitThread();
     });
 
-    static Icon DrawIcon()
-    {
-        using var b = new Bitmap(32, 32);
-        using var g = Graphics.FromImage(b);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        void Dot(string c, float x, float y, float r) { using var br = new SolidBrush(ColorTranslator.FromHtml(c)); g.FillEllipse(br, x - r, y - r, 2 * r, 2 * r); }
-        Dot("#5b2150", 16, 16, 16); Dot("#fdeef7", 16, 16, 5); Dot("#ff8438", 7.5f, 13, 4); Dot("#a8dcff", 23, 9, 4); Dot("#ffd447", 18, 26, 4);
-        return Icon.FromHandle(b.GetHicon());
-    }
+    static Icon DrawIcon() { using var s = typeof(Desktop).Assembly.GetManifestResourceStream("mesa.ico")!; return new(s, SystemInformation.SmallIconSize); }
 
     sealed class Notice : Form
     {

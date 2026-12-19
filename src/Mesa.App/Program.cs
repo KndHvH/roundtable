@@ -5,7 +5,16 @@ using System.Windows;
 static class Program
 {
     [STAThread]
-    static void Main(string[] args)
+    static int Main(string[] args)
+    {
+        if (Mesa.Engine.EngineProgram.Run(args) is { } code) return code;
+        Window(args);
+        return 0;
+    }
+
+    // Kept apart so the engine never loads the window libraries.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void Window(string[] args)
     {
 #if DEBUG
         if (args is ["--fps", var report]) { Fps(report); return; }

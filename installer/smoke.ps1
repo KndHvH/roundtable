@@ -19,6 +19,18 @@ function Wait-Engine {
     $false
 }
 
+# The system account has a Windows session of its own, so it stands in for another user who is signed in.
+$mySession = (Get-Process -Id $PID).SessionId
+function Start-AsOther([string]$exe, [string]$with) {
+    if ($mySession -eq 0) { throw 'These checks need a session other than 0.' }
+    Register-ScheduledTask other-user -Action (New-ScheduledTaskAction -Execute $exe -Argument $with) -User SYSTEM -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask other-user
+    for ($i = 0; $i -lt 50 -and -not (Test-Other); $i++) { Start-Sleep -Milliseconds 200 }
+    Start-Sleep 5 # until it listens
+    Assert-That (Test-Other) "another user has it open ($with)"
+}
+function Test-Other { [bool](Get-Process Roundtable -ErrorAction SilentlyContinue | Where-Object SessionId -ne $mySession) }
+
 # Machines at GitHub start with the sound service off.
 Start-Service AudioEndpointBuilder, Audiosrv
 function Test-Cable { [bool](Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue | Where-Object FriendlyName -like '*(VB-Audio Virtual Cable)') }
@@ -36,11 +48,19 @@ foreach ($mode in @{ For = '/CURRENTUSER'; Hive = 'HKCU'; Folder = "$env:LOCALAP
 
     $engine = Start-Process $exe $mode.Starts -PassThru
     Assert-That (Wait-Engine) 'the engine runs'
+    if ($mode.For -eq '/ALLUSERS') { Start-AsOther $exe '--engine' }
     Remove-ItemProperty "$($mode.Hive):\$run" Roundtable
     Assert-That ((Invoke-Wait $Setup $with) -eq 0) 'updates while running'
     Assert-That $engine.WaitForExit(1000) 'the engine was closed first'
     Assert-That ($engine.ExitCode -eq 0) 'the engine closed normally'
     Assert-That (-not (Get-SignIn $mode.Hive)) 'an update keeps the choice of not starting with Windows'
+
+    if ($mode.For -eq '/ALLUSERS') {
+        Assert-That (-not (Test-Other)) 'it was closed for the other user too'
+        Assert-That ((Get-ScheduledTaskInfo other-user).LastTaskResult -eq 0) 'the other engine closed normally'
+        # Cannot be asked to close, like the versions up to 1.6.
+        Start-AsOther $exe "--guard $PID"
+    }
 
     $settings = "$env:LOCALAPPDATA\Roundtable\state.json"
     Assert-That (Test-Path $settings) 'settings were saved'

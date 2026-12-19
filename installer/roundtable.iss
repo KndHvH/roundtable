@@ -44,6 +44,8 @@ en.SignIn=Start with Windows
 pt.SignIn=Abrir junto com o Windows
 en.StillOpen=Roundtable did not close. Quit it with the icon near the clock and try again.
 pt.StillOpen=O Roundtable não fechou. Feche pelo ícone perto do relógio e tente de novo.
+en.OtherUser=Roundtable is open for another Windows user. Quit it there, with the icon near the clock, and try again.
+pt.OtherUser=O Roundtable está aberto em outro usuário do Windows. Feche lá, pelo ícone perto do relógio, e tente de novo.
 
 en.Cable=Installing the sound cable: VB-CABLE, donationware by VB-Audio (www.vb-cable.com)
 pt.Cable=Instalando o cabo de som: VB-CABLE, donationware da VB-Audio (www.vb-cable.com)
@@ -54,6 +56,9 @@ Name: "signin"; Description: "{cm:SignIn}"; Check: FirstTime
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
+; First, because the installer needs it before anything else is unpacked.
+Source: "close-others.ps1"; Flags: dontcopy
+Source: "close-others.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "..\third_party\ffmpeg\README.md"; DestDir: "{app}\licenses"; DestName: "ffmpeg.md"; Flags: ignoreversion
 Source: "..\third_party\vbcable\README.md"; DestDir: "{app}\licenses"; DestName: "vbcable.md"; Flags: ignoreversion
@@ -104,6 +109,18 @@ begin
   Result := (not IsAdminInstallMode) and RegQueryStringValue(HKCU, '{#RunKey}', 'Mesa', Line) and (Pos('Mesa.exe" --engine', Line) > 0);
 end;
 
+{ An install for everyone shares its files with the other users who are signed in. }
+function CloseOthers(Script: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := not IsAdminInstallMode;
+  if not Result then
+    Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '" -Folder "' + ExpandConstant('{app}') + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
 { The app closes itself, so the sound goes back to normal before its files change. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -115,6 +132,12 @@ begin
   if FileExists(Exe) then
     if not ExecAsOriginalUser(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
       Result := CustomMessage('StillOpen');
+  if (Result = '') and IsAdminInstallMode then
+  begin
+    ExtractTemporaryFile('close-others.ps1');
+    if not CloseOthers(ExpandConstant('{tmp}\close-others.ps1')) then
+      Result := CustomMessage('OtherUser');
+  end;
 end;
 
 function InitializeUninstall: Boolean;
@@ -127,4 +150,10 @@ begin
       SuppressibleMsgBox(CustomMessage('StillOpen'), mbError, MB_OK, IDOK)
     else
       Result := True;
+  if Result and FileExists(ExpandConstant('{app}\close-others.ps1')) then
+  begin
+    Result := CloseOthers(ExpandConstant('{app}\close-others.ps1'));
+    if not Result then
+      SuppressibleMsgBox(CustomMessage('OtherUser'), mbError, MB_OK, IDOK);
+  end;
 end;

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
 namespace Mesa.Engine;
 
 /// <summary>Lets the installer close the window and the engine together. Alone, the window would start the engine again.</summary>
@@ -10,7 +12,11 @@ public static class QuitSignal
     /// <summary>Calls back once, on another thread, when this user's app has to close.</summary>
     public static void Listen(Action quit)
     {
-        mine = new(false, EventResetMode.ManualReset, Name);
+        // An installer run by an administrator has to reach the app of every user. See installer/close-others.ps1.
+        var access = new EventWaitHandleSecurity();
+        access.AddAccessRule(new(WindowsIdentity.GetCurrent().User!, EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        access.AddAccessRule(new(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), EventWaitHandleRights.Modify | EventWaitHandleRights.Synchronize, AccessControlType.Allow));
+        mine = EventWaitHandleAcl.Create(false, EventResetMode.ManualReset, Name, out _, access);
         ThreadPool.RegisterWaitForSingleObject(mine, (_, _) => quit(), null, Timeout.Infinite, true);
     }
 

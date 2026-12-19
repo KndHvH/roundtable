@@ -1,8 +1,13 @@
 namespace Mesa.Core;
 
 public enum HotkeyAction { Mute, Down, Up, NextOutput }
-public enum HotkeyTarget { None, Game, Chat, Media, Mic, Master }
-public record struct HotkeyCommand(HotkeyAction Action, HotkeyTarget Target);
+public enum HotkeyTarget { Game, Chat, Media, Mic, Master }
+/// <summary>One command for every channel that shares the holding key.</summary>
+public record HotkeyCommand(HotkeyAction Action, params HotkeyTarget[] Targets)
+{
+    /// <summary>A group is muted together: only when all are muted does the key bring them back.</summary>
+    public static bool MuteNext(IEnumerable<bool> muted) => muted.Any(m => !m);
+}
 
 /// <summary>Values match the Windows RegisterHotKey flags.</summary>
 [Flags] public enum KeyModifiers { None = 0, Alt = 1, Ctrl = 2, Shift = 4 }
@@ -43,7 +48,7 @@ public readonly record struct Hotkey(KeyModifiers Modifiers, int Key)
     }
 }
 
-/// <summary>One holding key per channel and three commands shared by all of them.</summary>
+/// <summary>One holding key per channel, which channels may share, and three commands shared by all of them.</summary>
 public sealed class KeyScheme
 {
     static readonly HotkeyTarget[] Channels = [HotkeyTarget.Game, HotkeyTarget.Chat, HotkeyTarget.Media, HotkeyTarget.Mic, HotkeyTarget.Master];
@@ -59,19 +64,18 @@ public sealed class KeyScheme
     public KeyScheme(IReadOnlyDictionary<string, string> saved)
     {
         foreach (var (id, text) in saved) if (keys.ContainsKey(id) && Allowed(id, text)) keys[id] = text;
-        // A damaged file could give two channels the same key.
+        // A damaged file could give two commands the same key.
         if (Build() is null) { var fresh = new KeyScheme(); foreach (var (id, text) in fresh.keys) keys[id] = text; }
     }
 
     public Dictionary<string, string> ToSaved() => new(keys);
     public IReadOnlyDictionary<Hotkey, HotkeyCommand> Map => Build()!;
 
-    /// <summary>Changes one key. If another channel or command had it, the two trade places.</summary>
+    /// <summary>Changes one key. Channels may share a key. Two commands cannot, so they trade places.</summary>
     public bool TrySet(string id, string text)
     {
         if (!keys.TryGetValue(id, out var old) || !Allowed(id, text)) return false;
-        string kind = id.Split('.')[0];
-        var other = keys.FirstOrDefault(k => k.Key != id && k.Key.Split('.')[0] == kind && k.Value == text).Key;
+        var other = id.StartsWith("Key.") ? keys.FirstOrDefault(k => k.Key != id && k.Key.StartsWith("Key.") && k.Value == text).Key : null;
         keys[id] = text;
         if (other is not null) keys[other] = old;
         if (Build() is not null) return true;
@@ -98,10 +102,10 @@ public sealed class KeyScheme
     Dictionary<Hotkey, HotkeyCommand>? Build()
     {
         var map = new Dictionary<Hotkey, HotkeyCommand>();
-        foreach (var c in Channels)
+        foreach (var group in Channels.GroupBy(c => keys["Channel." + c]))
             foreach (var a in Commands)
-                if (!map.TryAdd(Hotkey.Parse($"{keys["Channel." + c]}+{keys["Key." + a]}"), new(a, c))) return null;
+                if (!map.TryAdd(Hotkey.Parse($"{group.Key}+{keys["Key." + a]}"), new(a, [.. group]))) return null;
         if (Reserved.Any(r => map.ContainsKey(r) || Hotkey.Parse(keys["Next"]) == r)) return null;
-        return map.TryAdd(Hotkey.Parse(keys["Next"]), new(HotkeyAction.NextOutput, HotkeyTarget.None)) ? map : null;
+        return map.TryAdd(Hotkey.Parse(keys["Next"]), new(HotkeyAction.NextOutput)) ? map : null;
     }
 }

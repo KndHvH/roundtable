@@ -140,6 +140,7 @@ sealed class MainWindow : Window
             string key = "Channel." + id;
             p.Children.Add(Row(name, color, Key(key, "Tecla de " + name, () => Picker.Open(keyButtons[key], KeyScheme.HoldingKeys.Select(k => (Pretty(k), view?.Keys.GetValueOrDefault(key) == k, (Action)(() => send(new("bind", Text: k, Target: key)))))))));
         }
+        p.Children.Add(Look.Label("Canais com a mesma tecla mudam juntos.", 14, Look.Soft));
         var h = Look.Label("e aperte o comando", 24, null, true); h.Margin = new(0, 14, 0, 0); p.Children.Add(h);
         foreach (var (id, name) in new[] { ("Key.Mute", "Mudo"), ("Key.Down", "Abaixar"), ("Key.Up", "Aumentar") }) p.Children.Add(Row(name, Look.Text, Key(id, "Tecla para " + name, () => StartRecording(id))));
         example.Margin = new(0, 6, 0, 14); p.Children.Add(example);

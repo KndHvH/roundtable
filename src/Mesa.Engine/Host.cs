@@ -171,30 +171,40 @@ sealed class Host(string statePath)
             engine.UseOutput(next.Id);
             desktop?.Say("Som em " + next.Name, Plum);
         }
-        else if (k.Target == HotkeyTarget.Mic)
-        {
-            mic = Microphone.Read();
-            if (mic.Name is null) { desktop?.Say("Nenhum microfone", Pink); return; }
-            if (k.Action == HotkeyAction.Mute) Microphone.SetMuted(!mic.Muted); else Microphone.SetVolume(mic.Volume + step);
-            mic = Microphone.Read();
-            desktop?.Say(k.Action != HotkeyAction.Mute ? $"Microfone {mic.Volume * 100:F0}" : mic.Muted ? "Microfone no mudo" : "Microfone ligado", Pink);
-        }
-        else if (k.Target == HotkeyTarget.Master)
-        {
-            speaker = Speaker.Read(OutputId);
-            if (speaker is not { } now) { desktop?.Say("Fone desconectado", Plum); return; }
-            if (k.Action == HotkeyAction.Mute) Speaker.SetMuted(OutputId, !now.Muted); else Speaker.SetVolume(OutputId, now.Volume + step);
-            speaker = Speaker.Read(OutputId);
-            desktop?.Say(speaker?.Muted == true ? "Fone no mudo" : $"Geral {speaker?.Volume * 100:F0}", Plum);
-        }
-        else if (!engine.IsOn) desktop?.Say("Mesa está desligado", Plum);
         else
         {
-            int i = k.Target - HotkeyTarget.Game;
-            var s = engine.Mixer[(ChannelId)i];
-            if (k.Action == HotkeyAction.Mute) s.Muted = !s.Muted; else s.Volume += step;
-            desktop?.Say(s.Muted ? $"{Names[i]} no mudo" : $"{Names[i]} {s.Volume * 100:F0}", Colors[i]);
+            mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
+            var ready = k.Targets.Where(t => WhyNot(t) is null).ToList();
+            if (ready.Count == 0) { desktop?.Say(WhyNot(k.Targets[0])!, ColorOf(k.Targets[0])); return; }
+            bool mute = HotkeyCommand.MuteNext(ready.Select(t => Read(t).Muted));
+            foreach (var t in ready)
+                if (k.Action == HotkeyAction.Mute) SetMuted(t, mute); else SetVolume(t, Read(t).Volume + step);
+            mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
+            desktop?.Say(string.Join(", ", ready.Select(t => NameOf(t) + (Read(t).Muted ? " no mudo" : $" {Read(t).Volume * 100:F0}"))), ColorOf(ready[0]));
         }
+    }
+
+    static string NameOf(HotkeyTarget t) => t switch { HotkeyTarget.Mic => "Microfone", HotkeyTarget.Master => "Geral", _ => Names[(int)t] };
+    static Color ColorOf(HotkeyTarget t) => t switch { HotkeyTarget.Mic => Pink, HotkeyTarget.Master => Plum, _ => Colors[(int)t] };
+    string? WhyNot(HotkeyTarget t) => t switch
+    {
+        HotkeyTarget.Mic => mic.Name is null ? "Nenhum microfone" : null,
+        HotkeyTarget.Master => speaker is null ? "Fone desconectado" : null,
+        _ => engine.IsOn ? null : "Mesa está desligado"
+    };
+    (float Volume, bool Muted) Read(HotkeyTarget t) => t switch
+    {
+        HotkeyTarget.Mic => (mic.Volume, mic.Muted),
+        HotkeyTarget.Master => speaker ?? default,
+        _ => (engine.Mixer[(ChannelId)t].Volume, engine.Mixer[(ChannelId)t].Muted)
+    };
+    void SetMuted(HotkeyTarget t, bool muted)
+    {
+        if (t == HotkeyTarget.Mic) Microphone.SetMuted(muted); else if (t == HotkeyTarget.Master) Speaker.SetMuted(OutputId, muted); else engine.Mixer[(ChannelId)t].Muted = muted;
+    }
+    void SetVolume(HotkeyTarget t, float volume)
+    {
+        if (t == HotkeyTarget.Mic) Microphone.SetVolume(volume); else if (t == HotkeyTarget.Master) Speaker.SetVolume(OutputId, volume); else engine.Mixer[(ChannelId)t].Volume = volume;
     }
 
     void OpenWindow()

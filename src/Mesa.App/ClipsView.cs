@@ -40,14 +40,14 @@ sealed class ClipsView : Grid, IDisposable
         Margin = new(30, 16, 30, 20);
         ColumnDefinitions.Add(new() { Width = new(290) }); ColumnDefinitions.Add(new());
         record = Look.Button("", () => send(new("clips", null, view?.On == true ? 0 : 1)));
-        play = Look.Button("Tocar", Toggle, Look.Text, Look.Room); play.Width = 100;
-        delete = Look.Button("Apagar", Delete);
-        cancelExport = Look.Button("Cancelar", () => exporting?.Cancel()); cancelExport.Visibility = Visibility.Collapsed;
-        showFile = Look.Button("Mostrar na pasta", () => { if (exported is not null) Process.Start("explorer.exe", $"/select,\"{exported}\"")?.Dispose(); }); showFile.Visibility = Visibility.Collapsed;
+        play = Look.Button("Play", Toggle, Look.Text, Look.Room); play.Width = 100;
+        delete = Look.Button("Delete", Delete);
+        cancelExport = Look.Button("Cancel", () => exporting?.Cancel()); cancelExport.Visibility = Visibility.Collapsed;
+        showFile = Look.Button("Show in folder", () => { if (exported is not null) Process.Start("explorer.exe", $"/select,\"{exported}\"")?.Dispose(); }); showFile.Visibility = Visibility.Collapsed;
 
         var left = new DockPanel { Margin = new(0, 0, 24, 0) };
         var top = new StackPanel { Margin = new(0, 0, 0, 12) };
-        var row = new DockPanel(); DockPanel.SetDock(record, Dock.Right); row.Children.Add(record); row.Children.Add(Look.Label("Gravar jogos", 18, null, true));
+        var row = new DockPanel(); DockPanel.SetDock(record, Dock.Right); row.Children.Add(record); row.Children.Add(Look.Label("Record games", 18, null, true));
         state.TextWrapping = TextWrapping.Wrap; state.Margin = new(0, 6, 0, 0);
         top.Children.Add(row); top.Children.Add(state);
         DockPanel.SetDock(top, Dock.Top); left.Children.Add(top);
@@ -65,7 +65,7 @@ sealed class ClipsView : Grid, IDisposable
         controls.Children.Add(line); controls.Children.Add(first);
         var second = new DockPanel { Margin = new(0, 14, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        var word = Look.Label("Exportar", 18, null, true); word.Margin = new(0, 0, 14, 0); word.VerticalAlignment = VerticalAlignment.Center; buttons.Children.Add(word);
+        var word = Look.Label("Export", 18, null, true); word.Margin = new(0, 0, 14, 0); word.VerticalAlignment = VerticalAlignment.Center; buttons.Children.Add(word);
         for (int i = 0; i < Sizes.Length; i++) { int mb = Sizes[i]; exports[i] = Look.Button(mb == 0 ? "Original" : $"{mb} MB", () => Export(mb)); exports[i].Margin = new(0, 0, 8, 0); buttons.Children.Add(exports[i]); }
         buttons.Children.Add(cancelExport); buttons.Children.Add(showFile);
         controls.Children.Add(buttons); buttons.Margin = new(0, 14, 0, 6);
@@ -79,7 +79,7 @@ sealed class ClipsView : Grid, IDisposable
         foreach (var u in new UIElement[] { left, editor, empty }) Children.Add(u);
 
         video.MediaOpened += (_, _) => { height = video.NaturalVideoHeight; if (video.NaturalDuration.HasTimeSpan) line.Open(video.NaturalDuration.TimeSpan.TotalSeconds); ShowTime(); ShowSizes(); };
-        video.MediaFailed += (_, e) => note.Text = "O Windows não conseguiu abrir este vídeo.";
+        video.MediaFailed += (_, e) => note.Text = "Windows could not open this video.";
         line.CutChanged += () => { ShowTime(); ShowSizes(); };
         line.Seek += t => { bool was = playing; Pause(); Go(t); if (was && !line.IsMouseCaptured) Play(); };
         timer.Tick += (_, _) => Tick();
@@ -94,9 +94,9 @@ sealed class ClipsView : Grid, IDisposable
         bool more = v.Clips?.Saved != view?.Saved;
         view = v.Clips;
         bool on = view?.On == true;
-        record.Content = on ? "Ligado" : "Desligado"; record.Background = on ? Look.Text : Look.Felt; record.Foreground = on ? Look.Room : Look.Text;
-        state.Text = !on ? "Nada é gravado." : Ffmpeg.Path is null ? "Falta o ffmpeg para gravar." : view!.Recording ? $"Guardando os últimos 3 minutos. {key} salva." : "Começa quando um jogo estiver aberto na área Jogo.";
-        empty.Text = $"Aperte {key} durante o jogo\npara salvar os últimos 3 minutos.";
+        record.Content = on ? "On" : "Off"; record.Background = on ? Look.Text : Look.Felt; record.Foreground = on ? Look.Room : Look.Text;
+        state.Text = !on ? "Nothing is being recorded." : Ffmpeg.Path is null ? "ffmpeg is missing, so clips cannot be recorded." : view!.Recording ? $"Keeping the last 3 minutes. {key} saves them." : "Starts when a game is open in the Game area.";
+        empty.Text = $"Press {key} while playing\nto save the last 3 minutes.";
         if (more && IsVisible) Fill();
     }
 
@@ -110,9 +110,9 @@ sealed class ClipsView : Grid, IDisposable
             var text = new StackPanel();
             string name = f.Name.Length > 24 ? Path.GetFileNameWithoutExtension(f.Name)[..^20].TrimEnd() : Path.GetFileNameWithoutExtension(f.Name);
             text.Children.Add(Look.Label(name, 16, here ? Look.Room : Look.Text, true));
-            text.Children.Add(Look.Label($"{f.LastWriteTime:dd/MM, HH:mm}, {Math.Max(1, f.Length / 1_000_000)} MB", 14, here ? Look.Room : Look.Soft));
+            text.Children.Add(Look.Label($"{f.LastWriteTime:MMM d, HH:mm}, {Math.Max(1, f.Length / 1_000_000)} MB", 14, here ? Look.Room : Look.Soft));
             var b = Look.Button("", () => Open(f.FullName), here ? Look.Text : Look.Felt); b.Content = text; b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Margin = new(0, 0, 8, 8);
-            AutomationProperties.SetName(b, $"Abrir clipe {name} de {f.LastWriteTime:dd/MM HH:mm}");
+            AutomationProperties.SetName(b, $"Open clip {name} from {f.LastWriteTime:MMM d HH:mm}");
             list.Children.Add(b);
         }
         empty.Visibility = open is null ? Visibility.Visible : Visibility.Collapsed;
@@ -122,7 +122,7 @@ sealed class ClipsView : Grid, IDisposable
     {
         Close();
         int mine = ++opening;
-        open = file; surely = false; delete.Content = "Apagar"; note.Text = ""; showFile.Visibility = Visibility.Collapsed;
+        open = file; surely = false; delete.Content = "Delete"; note.Text = ""; showFile.Visibility = Visibility.Collapsed;
         editor.Visibility = Visibility.Visible; Fill();
         video.Source = new(file); video.Play(); video.Pause(); // shows the first picture
         play.IsEnabled = false;
@@ -132,7 +132,7 @@ sealed class ClipsView : Grid, IDisposable
             if (mine != opening) { s.Dispose(); return; }
             sound = s;
         }
-        catch (Exception e) when (e is IOException or FileNotFoundException) { note.Text = "Não consegui abrir o som deste clipe."; return; }
+        catch (Exception e) when (e is IOException or FileNotFoundException) { note.Text = "Could not open the sound of this clip."; return; }
         if (quiet) Array.Clear(sound.Heard);
         play.IsEnabled = true; ShowChannels();
     }
@@ -143,10 +143,10 @@ sealed class ClipsView : Grid, IDisposable
     {
         if (sound is null) return;
         if (line.At < line.From || line.At >= line.To - .1) Go(line.From);
-        playing = true; play.Content = "Pausar";
+        playing = true; play.Content = "Pause";
         video.Play(); sound.Play(device); timer.Start();
     }
-    void Pause() { if (!playing) return; playing = false; play.Content = "Tocar"; timer.Stop(); video.Pause(); sound?.Pause(); }
+    void Pause() { if (!playing) return; playing = false; play.Content = "Play"; timer.Stop(); video.Pause(); sound?.Pause(); }
     void Go(double t) { line.At = t; video.Position = TimeSpan.FromSeconds(t); if (sound is { } s) s.Position = t; ShowTime(); }
     void Tick()
     {
@@ -164,20 +164,20 @@ sealed class ClipsView : Grid, IDisposable
     public double Drift => sound is { } s ? video.Position.TotalSeconds - s.Position : 0;
 
     static string Clock(double s) => $"{(int)s / 60}:{(int)s % 60:00}";
-    void ShowTime() => time.Text = $"{Clock(line.At)}   corte de {Clock(line.To - line.From)}";
+    void ShowTime() => time.Text = $"{Clock(line.At)}   cut of {Clock(line.To - line.From)}";
     void ShowChannels()
     {
         for (int i = 0; i < 3; i++)
         {
             bool on = sound?.Heard[i] != false;
-            channels[i].Content = on ? Look.Names[i] : Look.Names[i] + " mudo"; channels[i].Background = on ? Look.Channel[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
+            channels[i].Content = on ? Look.Names[i] : Look.Names[i] + " muted"; channels[i].Background = on ? Look.Channel[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
         }
     }
     void ShowSizes()
     {
         if (exporting is not null) return;
         double seconds = Math.Max(.5, line.To - line.From);
-        note.Text = string.Join(", ", Sizes[1..].Select(mb => { var s = ExportPlan.Fit(mb, seconds, height); return $"{mb} MB sai em {s.Height}p"; })) + ". Corte menor, imagem melhor.";
+        note.Text = string.Join(", ", Sizes[1..].Select(mb => { var s = ExportPlan.Fit(mb, seconds, height); return $"{mb} MB gives {s.Height}p"; })) + ". Shorter cut, better picture.";
     }
 
     async void Export(int mb)
@@ -186,17 +186,17 @@ sealed class ClipsView : Grid, IDisposable
         var job = new ExportJob(open, Exporter.NameFor(open, mb), line.From, line.To, [.. s.Heard], mb);
         using var stop = exporting = new();
         foreach (var b in exports) b.IsEnabled = false;
-        cancelExport.Visibility = Visibility.Visible; showFile.Visibility = Visibility.Collapsed; note.Text = "Exportando…";
-        var progress = new Progress<double>(p => { if (exporting is not null) note.Text = $"Exportando, {p * 100:F0}%"; });
+        cancelExport.Visibility = Visibility.Visible; showFile.Visibility = Visibility.Collapsed; note.Text = "Exporting…";
+        var progress = new Progress<double>(p => { if (exporting is not null) note.Text = $"Exporting, {p * 100:F0}%"; });
         string result;
         try
         {
             await Task.Run(() => Exporter.Run(job, height, ((IProgress<double>)progress).Report, stop.Token));
             exported = job.Output; showFile.Visibility = Visibility.Visible;
-            result = $"Pronto: {Path.GetFileName(job.Output)}, {new FileInfo(job.Output).Length / 1e6:F1} MB";
+            result = $"Done: {Path.GetFileName(job.Output)}, {new FileInfo(job.Output).Length / 1e6:F1} MB";
         }
-        catch (OperationCanceledException) { result = "Exportação cancelada."; }
-        catch (Exception e) { result = "Não consegui exportar. " + e.Message; }
+        catch (OperationCanceledException) { result = "Export cancelled."; }
+        catch (Exception e) { result = "Could not export. " + e.Message; }
         exporting = null; note.Text = result;
         foreach (var b in exports) b.IsEnabled = true;
         cancelExport.Visibility = Visibility.Collapsed;
@@ -205,7 +205,7 @@ sealed class ClipsView : Grid, IDisposable
     void Delete()
     {
         if (open is not { } file) return;
-        if (!surely) { surely = true; delete.Content = "Apagar mesmo?"; return; }
+        if (!surely) { surely = true; delete.Content = "Really delete?"; return; }
         Close(); editor.Visibility = Visibility.Collapsed;
         try { Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
         catch (Exception e) when (e is IOException or OperationCanceledException) { }

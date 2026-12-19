@@ -16,6 +16,9 @@ static class Program
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static void Window(string[] args)
     {
+        // Dates and numbers follow the language of the window.
+        var english = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture = english;
 #if DEBUG
         if (args is ["--fps", var report]) { Fps(report); return; }
         if (args is ["--clipview", var clip, var png]) { ClipTest(clip, png); return; }
@@ -122,8 +125,8 @@ static class Program
     static void Shot(string file, int tab)
     {
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
-        OutputDevice d = new("a", "Headphones (Exemplo)"), other = new("b", "Monitor (Exemplo)");
-        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", false, [d, other, new("c", "Fone com fio (Exemplo)")], true);
+        OutputDevice d = new("a", "Headphones (Example)"), other = new("b", "Monitor (Example)");
+        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", false, [d, other, new("c", "Wired headphones (Example)")], true);
         var app = new Application();
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         w.OpenTab(tab);

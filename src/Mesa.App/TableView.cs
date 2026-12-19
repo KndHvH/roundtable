@@ -30,7 +30,7 @@ sealed class TableView : FrameworkElement
     public event Action<Command>? Changed;
     public RingLayer Rings { get; }
 
-    public TableView() { Rings = new(this) { IsHitTestVisible = false }; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, "Mesa: setas escolhem a área e mudam o volume, espaço deixa mudo"); }
+    public TableView() { Rings = new(this) { IsHitTestVisible = false }; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, "Table: arrows choose the area and change the volume, space mutes"); }
 
     static Brush Tint(Brush b, double opacity) { var c = b.Clone(); c.Opacity = opacity; c.Freeze(); return c; }
     static Point Polar(double degrees, double r) => Centre + new Vector(Math.Cos(degrees * Math.PI / 180) * r, Math.Sin(degrees * Math.PI / 180) * r);
@@ -143,7 +143,7 @@ sealed class TableView : FrameworkElement
             return;
         }
         var over = chips.FirstOrDefault(c => (p - c.At).Length <= Chip + 3).Program;
-        ToolTip = over is null ? null : over.NeedsReopen && over.Channel is not null ? over.Name + ": reabra para entrar no canal" : over.Name;
+        ToolTip = over is null ? null : over.NeedsReopen && over.Channel is not null ? over.Name + ": reopen it to join the channel" : over.Name;
     }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) => Release(ToTable(e.GetPosition(this)));
     internal void Release(Point p)
@@ -201,12 +201,12 @@ sealed class TableView : FrameworkElement
             d.DrawEllipse(muted ? Look.Room : Look.Channel[i], new(i == Selected ? Brushes.White : Look.Channel[i], i == Selected && IsKeyboardFocused ? 5 : 3), p, Ball, Ball);
             var ink = muted ? Look.Text : Look.Room;
             Write(d, Look.Names[i], 14, ink, p + new Vector(0, -10));
-            Write(d, muted ? "mudo" : $"{shown[i] * 100:F0}", 19, ink, p + new Vector(0, 10));
+            Write(d, muted ? "muted" : $"{shown[i] * 100:F0}", 19, ink, p + new Vector(0, 10));
         }
         for (int i = 0; i < 3; i++) if (view?.Programs.Count(p => p.Channel == (ChannelId)i) is { } n && n > Slots.Length) Write(d, $"+{n - Slots.Length}", 15, Look.Text, Polar(Angles[i] + 13, 272));
         var outside = new Rect(20, 604, 560, 76);
         d.DrawRoundedRectangle(carried is not null && over < 0 ? Look.Felt2 : null, new(Look.Edge, 1.5), outside, 18, 18);
-        Write(d, "Fora da mesa", 14, Look.Soft, new(82, 642));
+        Write(d, "Off the table", 14, Look.Soft, new(82, 642));
         if (view?.Programs.Count(p => p.Channel is null) is { } rest && rest > Outside) Write(d, $"+{rest - Outside}", 14, Look.Soft, new(560, 642));
         foreach (var c in chips) if (!ReferenceEquals(c.Program, carried)) DrawChip(d, c.Program, c.At);
         d.DrawEllipse(Look.Text, new(Look.Room, 7), Centre, Hub, Hub);
@@ -217,8 +217,8 @@ sealed class TableView : FrameworkElement
             double turn = master * 360 - 90;
             d.DrawGeometry(null, new(Look.Room, 4), new PathGeometry([new PathFigure(Polar(-90, 47), [new ArcSegment(Polar(turn, 47), new(47, 47), 0, master > .5, SweepDirection.Clockwise, true)], false)]));
         }
-        Write(d, "Geral", 15, Look.Room, Centre + new Vector(0, -13));
-        Write(d, view?.Status == EngineStatus.WaitingForHeadphones ? "sem fone" : view?.MasterMuted == true ? "mudo" : $"{master * 100:F0}", view?.Status == EngineStatus.WaitingForHeadphones ? 15 : 23, Look.Room, Centre + new Vector(0, 11));
+        Write(d, "Master", 15, Look.Room, Centre + new Vector(0, -13));
+        Write(d, view?.Status == EngineStatus.WaitingForHeadphones ? "no device" : view?.MasterMuted == true ? "muted" : $"{master * 100:F0}", view?.Status == EngineStatus.WaitingForHeadphones ? 15 : 23, Look.Room, Centre + new Vector(0, 11));
         if (carried is not null) DrawChip(d, carried, hand);
         d.Pop();
     }

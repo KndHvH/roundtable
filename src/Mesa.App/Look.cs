@@ -11,7 +11,7 @@ static class Look
     public static readonly Brush[] Channel = [B("#ff8438"), B("#a8dcff"), B("#ffd447")];
     /// <summary>Channel colours plus the microphone.</summary>
     public static readonly Brush[] Area = [.. Channel, Pink];
-    public static readonly string[] Names = ["Jogo", "Conversa", "Mídia"];
+    public static readonly string[] Names = ["Game", "Chat", "Media"];
     public static readonly FontFamily Font = new("Bahnschrift, Segoe UI");
     static readonly ControlTemplate Round = (ControlTemplate)XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">

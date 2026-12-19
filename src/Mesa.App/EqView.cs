@@ -5,7 +5,7 @@ namespace Mesa.App;
 
 sealed class EqView : FrameworkElement
 {
-    public static readonly string[] Bands = ["Grave", "Corpo", "Voz", "Presença", "Brilho"];
+    public static readonly string[] Bands = ["Bass", "Body", "Voice", "Presence", "Treble"];
     float[] gains = new float[5];
     int drag = -1, at;
     Brush color = Look.Text;

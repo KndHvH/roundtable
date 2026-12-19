@@ -44,7 +44,7 @@ public static class EngineProgram
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string? file = null;
         bool asked = false, done = false;
-        r.Follow(((uint)Environment.ProcessId, "Teste do Mesa"));
+        r.Follow(((uint)Environment.ProcessId, "Mesa test"));
         while (!done && clock.Elapsed.TotalSeconds < 25)
         {
             while (n * 480 / 48000.0 < clock.Elapsed.TotalSeconds)

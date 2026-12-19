@@ -25,9 +25,9 @@ sealed class Desktop : Form
         this.onHotkey = onHotkey;
         ShowInTaskbar = false;
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Abrir o Mesa", null, (_, _) => open());
-        menu.Items.Add("Ligar ou desligar", null, (_, _) => toggle());
-        menu.Items.Add("Sair", null, (_, _) => quit());
+        menu.Items.Add("Open Mesa", null, (_, _) => open());
+        menu.Items.Add("Turn on or off", null, (_, _) => toggle());
+        menu.Items.Add("Quit", null, (_, _) => quit());
         tray = new() { Icon = DrawIcon(), Text = "Mesa", Visible = true, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => open();
         _ = Handle;

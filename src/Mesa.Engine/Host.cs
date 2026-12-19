@@ -10,7 +10,7 @@ sealed class Host(string statePath)
 {
     static readonly Color[] Colors = [.. new[] { "#ff8438", "#a8dcff", "#ffd447" }.Select(ColorTranslator.FromHtml)];
     static readonly Color Pink = ColorTranslator.FromHtml("#ff9fc6"), Plum = ColorTranslator.FromHtml("#5b2150");
-    static readonly string[] Names = ["Jogo", "Conversa", "Mídia"];
+    static readonly string[] Names = ["Game", "Chat", "Media"];
     readonly BlockingCollection<Action> queue = [];
     readonly Log log = new(statePath);
     MixerEngine engine = null!;
@@ -107,13 +107,13 @@ sealed class Host(string statePath)
     int clipsSaved;
     void SaveClip()
     {
-        if (!engine.State.Clips) { desktop?.Say("Clipes desligados", Plum); return; }
+        if (!engine.State.Clips) { desktop?.Say("Clips are off", Plum); return; }
         recorder.Save((file, why) => queue.Add(() =>
         {
             if (file is null) { desktop?.Say(why, Plum); return; }
             clipsSaved++;
             Chime.Play(OutputId, log.Write);
-            desktop?.Say("Clipe salvo", Pink);
+            desktop?.Say("Clip saved", Pink);
         }));
     }
     readonly Stopwatch sinceLaunch = Stopwatch.StartNew();
@@ -124,10 +124,10 @@ sealed class Host(string statePath)
         var before = engine.Snapshot.Headphones;
         engine.Refresh();
         Do(() => recorder.Follow(engine.IsOn && engine.State.Clips ? engine.Game : null));
-        if (engine.IsOn && before is not null && engine.Snapshot.Headphones is { } now && now.Id != before.Id) desktop?.Say("Som em " + now.Name, Plum);
+        if (engine.IsOn && before is not null && engine.Snapshot.Headphones is { } now && now.Id != before.Id) desktop?.Say("Sound on " + now.Name, Plum);
          mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
     }
-    void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Mesa ligado" : "Mesa desligado", Plum); }
+    void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Mesa is on" : "Mesa is off", Plum); }
 
     void SaveLevels()
     {
@@ -157,16 +157,16 @@ sealed class Host(string statePath)
     {
         PauseKeys(false);
         var before = keys.ToSaved();
-        if (id is null || !keys.TrySet(id, text)) { keyNote = id is "Next" or "Clip" ? "Use Ctrl, Alt ou Shift com outra tecla que ainda não esteja em uso." : text == "Delete" ? "Ctrl + Alt + Delete é do Windows. Troque antes o canal que usa Ctrl + Alt." : "Essa tecla não serve. Use F1 a F12, setas, Home, End, Insert ou Page Up e Down."; return; }
+        if (id is null || !keys.TrySet(id, text)) { keyNote = id is "Next" or "Clip" ? "Use Ctrl, Alt or Shift with another key that is not in use yet." : text == "Delete" ? "Ctrl + Alt + Delete belongs to Windows. Change the channel that uses Ctrl + Alt first." : "That key does not work here. Use F1 to F12, arrows, Home, End, Insert, Page Up or Page Down."; return; }
         desktop?.SetKeys(keys.Map);
         if (desktop?.BusyKeys.Length > 0)
         {
-            keyNote = $"{string.Join(", ", desktop.BusyKeys)} já é usado por outro programa. Voltei para o anterior.";
+            keyNote = $"{string.Join(", ", desktop.BusyKeys)} is already used by another program. The previous one is back.";
             keys = new(before);
             desktop.SetKeys(keys.Map);
             return;
         }
-        keyNote = "Atalho trocado.";
+        keyNote = "Shortcut changed.";
         StoreKeys(keys.ToSaved());
     }
     void StoreKeys(Dictionary<string, string> saved) { keysShown = keys.ToSaved(); engine.State.Keys = saved; engine.Save(); }
@@ -178,7 +178,7 @@ sealed class Host(string statePath)
             case "rate": pipe?.SetRate(c.Value); return;
             case "pausekeys": PauseKeys(c.Value > 0); return;
             case "bind": Bind(c.Target, c.Text ?? ""); return;
-            case "resetkeys": keys = new(); desktop?.SetKeys(keys.Map); keyNote = "Atalhos originais de volta."; StoreKeys([]); return;
+            case "resetkeys": keys = new(); desktop?.SetKeys(keys.Map); keyNote = "Default shortcuts restored."; StoreKeys([]); return;
         }
         dirty = unsettled = true;
         switch (c.Name)
@@ -208,13 +208,13 @@ sealed class Host(string statePath)
         if (k.Action == HotkeyAction.SaveClip) SaveClip();
         else if (k.Action == HotkeyAction.NextOutput)
         {
-            if (!engine.IsOn) { desktop?.Say("Mesa está desligado", Plum); return; }
+            if (!engine.IsOn) { desktop?.Say("Mesa is off", Plum); return; }
             var options = engine.Snapshot.Outputs.ToList();
-            if (options.Count < 2) { desktop?.Say("Só há uma saída para usar", Plum); return; }
+            if (options.Count < 2) { desktop?.Say("There is only one output to use", Plum); return; }
             int at = options.FindIndex(d => d.Id == engine.Snapshot.Headphones?.Id);
             var next = options[(at + 1) % options.Count];
             engine.UseOutput(next.Id);
-            desktop?.Say("Som em " + next.Name, Plum);
+            desktop?.Say("Sound on " + next.Name, Plum);
         }
         else
         {
@@ -225,16 +225,16 @@ sealed class Host(string statePath)
             foreach (var t in ready)
                 if (k.Action == HotkeyAction.Mute) SetMuted(t, mute); else SetVolume(t, Read(t).Volume + step);
             mic = Microphone.Read();
-            desktop?.Say(string.Join(", ", ready.Select(t => NameOf(t) + (Read(t).Muted ? " no mudo" : t == HotkeyTarget.Mic ? " ligado" : $" {Read(t).Volume * 100:F0}"))), ColorOf(ready[0]));
+            desktop?.Say(string.Join(", ", ready.Select(t => NameOf(t) + (Read(t).Muted ? " muted" : t == HotkeyTarget.Mic ? " on" : $" {Read(t).Volume * 100:F0}"))), ColorOf(ready[0]));
         }
     }
 
-    static string NameOf(HotkeyTarget t) => t switch { HotkeyTarget.Mic => "Microfone", _ => Names[(int)t] };
+    static string NameOf(HotkeyTarget t) => t switch { HotkeyTarget.Mic => "Microphone", _ => Names[(int)t] };
     static Color ColorOf(HotkeyTarget t) => t switch { HotkeyTarget.Mic => Pink, _ => Colors[(int)t] };
     string? WhyNot(HotkeyTarget t) => t switch
     {
-        HotkeyTarget.Mic => mic.Name is null ? "Nenhum microfone" : null,
-        _ => engine.IsOn ? null : "Mesa está desligado"
+        HotkeyTarget.Mic => mic.Name is null ? "No microphone" : null,
+        _ => engine.IsOn ? null : "Mesa is off"
     };
     (float Volume, bool Muted) Read(HotkeyTarget t) => t switch
     {

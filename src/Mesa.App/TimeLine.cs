@@ -14,7 +14,7 @@ sealed class TimeLine : FrameworkElement
     public double At { get => at; set { at = value; InvalidateVisual(); } }
     public event Action? CutChanged;
     public event Action<double>? Seek;
-    public TimeLine() { Height = 64; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, "Linha do tempo: setas andam um segundo, I marca o começo, O marca o fim"); }
+    public TimeLine() { Height = 64; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, "Timeline: arrows move one second, I marks the start, O marks the end"); }
     public void Open(double seconds) { length = Math.Max(.1, seconds); from = at = 0; to = length; InvalidateVisual(); CutChanged?.Invoke(); }
 
     double X(double t) => Side + t / length * Math.Max(1, ActualWidth - 2 * Side);

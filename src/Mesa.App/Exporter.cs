@@ -6,7 +6,7 @@ namespace Mesa.App;
 
 static class Exporter
 {
-    public static string Folder => Path.Combine(Ffmpeg.Folder, "Exportados");
+    public static string Folder => Path.Combine(Ffmpeg.Folder, "Exported");
     public static string NameFor(string clip, int megabytes)
     {
         string name = Path.Combine(Folder, Path.GetFileNameWithoutExtension(clip) + (megabytes == 0 ? " original" : $" {megabytes} MB"));
@@ -41,7 +41,7 @@ static class Exporter
                     if (p.ExitCode != 0) throw new IOException(errors.Result.Trim());
                 }
                 if (size is null || new FileInfo(part).Length <= job.Megabytes * 1_000_000L) break;
-                if ((margin -= .08) < .6) throw new IOException("Não coube no tamanho");
+                if ((margin -= .08) < .6) throw new IOException("It does not fit in that size");
             }
             File.Move(part, job.Output);
         }

@@ -105,8 +105,8 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
     /// <summary>Saves in the background. Answers the file, or null with the reason.</summary>
     public void Save(Action<string?, string> done)
     {
-        if (!Recording || tracks is not { } t) { done(null, "Nada gravando. Abra um jogo na área Jogo."); return; }
-        if (Interlocked.Exchange(ref saving, 1) != 0) { done(null, "Ainda salvando o clipe anterior"); return; }
+        if (!Recording || tracks is not { } t) { done(null, "Nothing is recording. Open a game in the Game area."); return; }
+        if (Interlocked.Exchange(ref saving, 1) != 0) { done(null, "Still saving the previous clip"); return; }
         double now = Now;
         string from = folder, name = game;
         new Thread(() =>
@@ -114,7 +114,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
             string? file = null;
             string why = "";
             try { file = Build(from, name, now, t); }
-            catch (Exception e) { log("clip failed: " + e); why = "Não consegui salvar o clipe"; }
+            catch (Exception e) { log("clip failed: " + e); why = "Could not save the clip"; }
             finally { Volatile.Write(ref saving, 0); }
             done(file, why);
         }) { IsBackground = true, Name = "clip", Priority = ThreadPriority.BelowNormal }.Start();
@@ -142,7 +142,7 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         string file = Path.Combine(Ffmpeg.Folder, $"{string.Concat(name.Split(Path.GetInvalidFileNameChars()))} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mp4"), part = file + ".part";
         using var p = Ffmpeg.Start(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", "concat:" + string.Join('|', used.Select(x => x.Path.Replace('\\', '/'))),
             .. raw.SelectMany(r => new[] { "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", r }), "-map", "0:v", "-map", "1", "-map", "2", "-map", "3", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
-            "-metadata:s:a:0", "title=Jogo", "-metadata:s:a:1", "title=Conversa", "-metadata:s:a:2", "title=Mídia", "-t", (now - used[0].Start).ToString("F3", CultureInfo.InvariantCulture), "-movflags", "+faststart", "-f", "mp4", part]);
+            "-metadata:s:a:0", "title=Game", "-metadata:s:a:1", "title=Chat", "-metadata:s:a:2", "title=Media", "-t", (now - used[0].Start).ToString("F3", CultureInfo.InvariantCulture), "-movflags", "+faststart", "-f", "mp4", part]);
         try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (InvalidOperationException) { }
         ChildProcesses.Add(p);
         string errors = p.StandardError.ReadToEnd();

@@ -17,6 +17,8 @@ sealed class TableView : FrameworkElement
     static readonly Geometry[] Wedges = [.. Angles.Select(Wedge)];
     readonly float[] shown = new float[3], target = new float[3], levels = new float[3];
     readonly Dictionary<string, float> programLevels = [];
+    static readonly Geometry Everywhere = new RectangleGeometry(new(-W, -H, 3 * W, 3 * H));
+    const double Swing = 24, ChipSwing = 18; // how far a ring grows
     readonly List<(ProgramInfo Program, Point At)> chips = [];
     EngineView? view;
     string lastLook = "-";
@@ -100,7 +102,7 @@ sealed class TableView : FrameworkElement
     /// <summary>One step of a ring: quick to grow, slow to shrink.</summary>
     static float Toward(float shown, float level, double seconds)
     {
-        level = MathF.Sqrt(Math.Min(1, level));
+        level = TableGeometry.Ring(level);
         float rise = level - shown;
         return Math.Abs(rise) < .004f ? level : shown + rise * (float)(1 - Math.Exp(-seconds / (rise > 0 ? .025 : .09)));
     }
@@ -114,9 +116,16 @@ sealed class TableView : FrameworkElement
         {
             Frames++;
             d.PushTransform(new MatrixTransform(table.Fit));
-            for (int i = 0; i < 3; i++) if (table.levels[i] > .01) { double r = Ball + 1 + table.levels[i] * 18; d.DrawEllipse(null, Pens[i], table.At(i), r, r); }
+            for (int i = 0; i < 3; i++) if (table.levels[i] > .01) { double r = Ball + 1 + table.levels[i] * Swing; d.DrawEllipse(null, Pens[i], table.At(i), r, r); }
             foreach (var (program, at) in table.chips)
-                if (program.Channel is { } c && !ReferenceEquals(program, table.carried) && table.programLevels.GetValueOrDefault(program.Name) is > .01f and var level) { double r = Chip + 2 + level * 7; d.DrawEllipse(null, Pens[(int)c], at, r, r); }
+                if (program.Channel is { } c && !ReferenceEquals(program, table.carried) && table.programLevels.GetValueOrDefault(program.Name) is > .01f and var level) 
+                {
+                    // The ring passes behind the name, so it stays readable.
+                    double r = Chip + 1 + level * ChipSwing, name = Math.Min(program.Name.Length, 9) * 7 + 4;
+                    d.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, Everywhere, new RectangleGeometry(new(at.X - name / 2, at.Y + Chip + 2, name, 14))));
+                    d.DrawEllipse(null, Pens[(int)c], at, r, r);
+                    d.Pop();
+                }
             d.Pop();
         }
     }
@@ -222,9 +231,12 @@ sealed class TableView : FrameworkElement
             Write(d, muted ? "muted" : $"{shown[i] * 100:F0}", 19, ink, p + new Vector(0, 10));
         }
         for (int i = 0; i < 3; i++) if (view?.Programs.Count(p => p.Channel == (ChannelId)i) is { } n && n > Slots.Length) Write(d, $"+{n - Slots.Length}", 15, Look.Text, Polar(Angles[i] + 13, 272));
-        var outside = new Rect(20, 604, 560, 76);
-        d.DrawRoundedRectangle(carried is not null && over < 0 ? Look.Felt2 : null, new(Look.Edge, 1.5), outside, 18, 18);
-        Write(d, "Off the table", 14, Look.Soft, new(82, 642));
+        // Empty, it only shows up as a place to drop a program.
+        if (carried is not null || view?.Programs.Any(p => p.Channel is null) == true)
+        {
+            d.DrawRoundedRectangle(carried is not null && over < 0 ? Look.Felt2 : null, new(Look.Edge, 1.5), new(20, 604, 560, 76), 18, 18);
+            Write(d, "Off the table", 14, Look.Soft, new(82, 642));
+        }
         if (view?.Programs.Count(p => p.Channel is null) is { } rest && rest > Outside) Write(d, $"+{rest - Outside}", 14, Look.Soft, new(560, 642));
         foreach (var c in chips) if (!ReferenceEquals(c.Program, carried)) DrawChip(d, c.Program, c.At);
         d.DrawEllipse(Look.Text, new(Look.Room, 7), Centre, Hub, Hub);
@@ -245,7 +257,7 @@ sealed class TableView : FrameworkElement
     {
         d.DrawEllipse(Look.Text, p.NeedsReopen && p.Channel is not null ? new(Look.Channel[2], 4) : null, at, Chip, Chip);
         if (AppIcons.Get(p.Path) is { } icon) d.DrawImage(icon, new(at.X - 13, at.Y - 13, 26, 26)); else Write(d, p.Name[..1].ToUpperInvariant(), 20, Look.Room, at);
-        Write(d, p.Name.Length > 9 ? p.Name[..8] + "…" : p.Name, 12, Look.Text, at + new Vector(0, Chip + (p.Channel is null ? 9 : 16))); // room for the ring
+        Write(d, p.Name.Length > 9 ? p.Name[..8] + "…" : p.Name, 12, Look.Text, at + new Vector(0, Chip + 9));
     }
     void Write(DrawingContext d, string s, double size, Brush b, Point c)
     {

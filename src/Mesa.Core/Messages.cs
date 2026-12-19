@@ -30,5 +30,7 @@ public static class TableGeometry
 {
     public const double Near = 105, Far = 245;
     public static double Radius(double volume) => Near + Math.Clamp(volume, 0, 1) * (Far - Near);
+    /// <summary>How far a sound ring opens, from 0 to 1. Follows decibels, as the ear does, so quiet sound is seen too.</summary>
+    public static float Ring(float level) => level <= 0 ? 0 : Math.Clamp(1 + 20 * MathF.Log10(level) / 50, 0, 1);
     public static double Volume(double radius) => Math.Clamp((radius - Near) / (Far - Near), 0, 1);
 }

@@ -18,7 +18,7 @@ sealed class TableView : FrameworkElement
     readonly float[] shown = new float[3], target = new float[3], levels = new float[3];
     readonly Dictionary<string, float> programLevels = [];
     static readonly Geometry Everywhere = new RectangleGeometry(new(-W, -H, 3 * W, 3 * H));
-    const double Swing = 18; // how far a ring grows
+    const double Swing = 24, ChipSwing = 18; // how far a ring grows
     readonly List<(ProgramInfo Program, Point At)> chips = [];
     EngineView? view;
     string lastLook = "-";
@@ -102,7 +102,7 @@ sealed class TableView : FrameworkElement
     /// <summary>One step of a ring: quick to grow, slow to shrink.</summary>
     static float Toward(float shown, float level, double seconds)
     {
-        level = MathF.Sqrt(Math.Min(1, level));
+        level = TableGeometry.Ring(level);
         float rise = level - shown;
         return Math.Abs(rise) < .004f ? level : shown + rise * (float)(1 - Math.Exp(-seconds / (rise > 0 ? .025 : .09)));
     }
@@ -121,7 +121,7 @@ sealed class TableView : FrameworkElement
                 if (program.Channel is { } c && !ReferenceEquals(program, table.carried) && table.programLevels.GetValueOrDefault(program.Name) is > .01f and var level) 
                 {
                     // The ring passes behind the name, so it stays readable.
-                    double r = Chip + 1 + level * Swing, name = Math.Min(program.Name.Length, 9) * 7 + 4;
+                    double r = Chip + 1 + level * ChipSwing, name = Math.Min(program.Name.Length, 9) * 7 + 4;
                     d.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, Everywhere, new RectangleGeometry(new(at.X - name / 2, at.Y + Chip + 2, name, 14))));
                     d.DrawEllipse(null, Pens[(int)c], at, r, r);
                     d.Pop();

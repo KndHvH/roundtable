@@ -7,10 +7,15 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        bool ready = args is not ([] or [Mesa.Engine.EngineProgram.Engine] or [Mesa.Engine.EngineProgram.SignIn]) || Mesa.Engine.Legacy.TakeOver();
+        if (!ready && args is not []) return 3;
         if (Mesa.Engine.EngineProgram.Run(args) is { } code) return code;
-        Window(args);
+        if (ready) Window(args); else OldOneIsOpen();
         return 0;
     }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void OldOneIsOpen() => MessageBox.Show("Mesa, the old version, is still open. Quit it with the icon near the clock, then open Roundtable again.", "Roundtable");
 
     // Kept apart so the engine never loads the window libraries.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -28,11 +33,14 @@ static class Program
         if (args is ["--shot", var themed, var page, var theme]) { Look.Use(Themes.All[int.Parse(theme)]); Shot(themed, int.Parse(page)); return; }
         if (args is ["--shot", var file, var tab]) { Shot(file, int.Parse(tab)); return; }
 #endif
-        using var one = new Mutex(true, @"Local\MesaWindow", out bool first);
+        using var one = new Mutex(true, @"Local\RoundtableWindow", out bool first);
         if (!first) return;
         var client = new EngineClient();
         client.Start();
-        new Application().Run(new MainWindow(() => client.Latest, client.Send));
+        Updater.Start();
+        var app = new Application();
+        Mesa.Engine.QuitSignal.Listen(() => app.Dispatcher.BeginInvoke(() => app.Shutdown()));
+        app.Run(new MainWindow(() => client.Latest, client.Send));
     }
 #if DEBUG
     // Opens a clip, plays it silently for a few seconds, and draws the window. Reports how far picture and sound are apart.
@@ -150,12 +158,17 @@ static class Program
     {
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
         OutputDevice d = new("a", "Headphones (Example)"), other = new("b", "Monitor (Example)");
-        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", false, [d, other, new("c", "Wired headphones (Example)")], true);
+        var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", false, [d, other, new("c", "Wired headphones (Example)")], true, null, new() { ["ExampleGame"] = .3f, ["Discord"] = .1f, ["firefox"] = 0 }, new([new("x", "Desk microphone (Example)"), new("y", "Webcam (Example)")], ["y"], "y"));
+        if (tab == 3) { Updater.Found = new(new(1, 1), "", "", 0); Updater.Note = "Downloading: 42%"; }
         var app = new Application();
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         w.OpenTab(tab);
-        w.ContentRendered += (_, _) =>
+        // Waits a moment, so the sound rings have grown.
+        var grown = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        w.ContentRendered += (_, _) => grown.Start();
+        grown.Tick += (_, _) =>
         {
+            grown.Stop();
             var e = (FrameworkElement)w.Content;
             var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)e.ActualWidth, (int)e.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
             b.Render(e);

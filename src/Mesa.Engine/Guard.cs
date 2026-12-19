@@ -32,7 +32,7 @@ static class Guard
 sealed class Log(string statePath)
 {
     static readonly Lock Gate = new();
-    readonly string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath))!, "mesa.log");
+    readonly string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath))!, "roundtable.log");
     public void Write(string text)
     {
         lock (Gate)

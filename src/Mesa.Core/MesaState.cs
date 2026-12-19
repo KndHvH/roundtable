@@ -15,6 +15,10 @@ public sealed class MesaState
     public string? LastSinkId { get; set; }
     /// <summary>Only read from older files, to start the order.</summary>
     public string? PreferredOutputId { get; set; }
+    /// <summary>Every microphone seen so far, most wanted first.</summary>
+    public List<OutputDevice> MicOrder { get; set; } = [];
+    /// <summary>Whether the user put the microphones in order. Until then Windows decides alone.</summary>
+    public bool MicOrdered { get; set; }
     /// <summary>A null channel means the user asked to leave that program alone.</summary>
     public Dictionary<string, ChannelId?> Choices { get; set; } = [];
 

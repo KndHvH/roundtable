@@ -9,7 +9,7 @@ namespace Mesa.App;
 sealed class ClipSound : IWaveProvider, IDisposable
 {
     const int Bytes = 4, Latency = 80;
-    static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mesa", "preview");
+    static readonly string Root = Path.Combine(Mesa.Core.AppFolder.Path, "preview");
     /// <summary>Removes what a crash may have left behind.</summary>
     public static void Clean() { try { if (Directory.Exists(Root)) Directory.Delete(Root, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     readonly string folder = Path.Combine(Root, Guid.NewGuid().ToString("N"));

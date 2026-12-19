@@ -85,4 +85,20 @@ public class AudioTests
         Assert.Equal(0, r.AddTo(o));
         r.Write(new float[960]); Assert.Equal(0, r.AddTo(o));
     }
+
+    [Fact] public void Each_program_has_its_own_level()
+    {
+        var m = new Mixer(); var a = m.AddSource(ChannelId.Media, "firefox"); var b = m.AddSource(ChannelId.Media, "spotify"); var o = new float[960];
+        a.Live = b.Live = true; a.Write(Tone(1000, .5f, 2400)); m.Read(o);
+        Assert.InRange(m.Levels()["firefox"], .45f, .55f); Assert.Equal(0, m.Levels()["spotify"]);
+        m[ChannelId.Media].Volume = .5f; Assert.InRange(m.Levels()["firefox"], .11f, .14f);
+        m[ChannelId.Media].Muted = true; Assert.Equal(0, m.Levels()["firefox"]);
+    }
+
+    [Fact] public void Level_of_a_quiet_program_falls_to_nothing()
+    {
+        var m = new Mixer(); var s = m.AddSource(ChannelId.Media, "firefox"); var o = new float[960];
+        s.Live = true; s.Write(Tone(1000, .5f, 2400)); for (int i = 0; i < 80; i++) m.Read(o);
+        Assert.Equal(0, m.Levels()["firefox"]);
+    }
 }

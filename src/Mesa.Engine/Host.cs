@@ -32,12 +32,14 @@ sealed class Host(string statePath)
 
     public int Run()
     {
-        using var one = new Mutex(true, @"Local\MesaEngine", out bool first);
+        using var one = new Mutex(true, @"Local\RoundtableEngine", out bool first);
         if (!first) return 3;
+        QuitSignal.Listen(() => queue.Add(() => quit = true));
         UseTheme();
         audio = new(log.Write);
         recorder = new(statePath, log.Write);
         engine = new(audio, new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
+        micOrder = new(engine.State, engine.Save);
         foreach (var (id, c) in engine.State.Channels) { var s = engine.Mixer[id]; s.Volume = c.Volume; s.Muted = c.Muted; s.Eq.SetGains(c.Gains); SetNoise(id, c.Noise); }
         keys = new(engine.State.Keys);
         keysShown = keys.ToSaved();
@@ -135,9 +137,25 @@ sealed class Host(string statePath)
         engine.Refresh();
         Do(() => recorder.Follow(engine.IsOn && engine.State.Clips ? engine.Game : null));
         if (engine.IsOn && before is not null && engine.Snapshot.Headphones is { } now && now.Id != before.Id) desktop?.Say("Sound on " + now.Name, Plum);
-         mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
+        Do(FollowMics);
+        mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
     }
-    void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Mesa is on" : "Mesa is off", Plum); }
+    MicPriority micOrder = null!;
+    volatile MicList? mics;
+    void FollowMics()
+    {
+        var connected = Microphone.Connected();
+        string? current = Microphone.CurrentId();
+        if (micOrder.Follow(connected, current) is { } wanted)
+        {
+            // An unplugged microphone can no longer tell, so the last known mute counts too.
+            Microphone.MakeDefault(wanted, mic.Muted || Microphone.Read().Muted);
+            log.Write("microphone " + connected.Find(d => d.Id == wanted)?.Name);
+            current = wanted;
+        }
+        mics = new(engine.State.MicOrder, [.. connected.Select(d => d.Id)], current);
+    }
+    void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Roundtable is on" : "Roundtable is off", Plum); }
 
     void SaveLevels()
     {
@@ -153,7 +171,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, engine.Simple ? 0 : m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving));
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving), engine.Simple ? null : m.Levels(), mics);
     }
 
     void PauseKeys(bool pause)
@@ -203,6 +221,7 @@ sealed class Host(string statePath)
             case "assign" when c.Text is { } program: engine.Assign(program, c.Channel); break;
             case "output" when c.Text is { } id: engine.UseOutput(id); break;
             case "outputup" when c.Text is { } id: engine.RaiseOutput(id); break;
+            case "micup" when c.Text is { } id: micOrder.Raise(id); Do(FollowMics); mic = Microphone.Read(); break;
             case "autostart": Autostart.Set(c.Value > 0); autostart = Autostart.Enabled; break;
             case "clip": SaveClip(); break;
             case "clips": engine.State.Clips = c.Value > 0; engine.Save(); recorder.Retry(); if (!engine.State.Clips) recorder.Stop(); break;
@@ -219,7 +238,7 @@ sealed class Host(string statePath)
         if (k.Action == HotkeyAction.SaveClip) SaveClip();
         else if (k.Action == HotkeyAction.NextOutput)
         {
-            if (!engine.IsOn) { desktop?.Say("Mesa is off", Plum); return; }
+            if (!engine.IsOn) { desktop?.Say("Roundtable is off", Plum); return; }
             var options = engine.Snapshot.Outputs.ToList();
             if (options.Count < 2) { desktop?.Say("There is only one output to use", Plum); return; }
             int at = options.FindIndex(d => d.Id == engine.Snapshot.Headphones?.Id);
@@ -245,7 +264,7 @@ sealed class Host(string statePath)
     string? WhyNot(HotkeyTarget t) => t switch
     {
         HotkeyTarget.Mic => mic.Name is null ? "No microphone" : null,
-        _ => engine.IsOn ? null : "Mesa is off"
+        _ => engine.IsOn ? null : "Roundtable is off"
     };
     (float Volume, bool Muted) Read(HotkeyTarget t) => t switch
     {

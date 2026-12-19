@@ -110,7 +110,7 @@ sealed class ClipsView : Grid, IDisposable
     public void Fill()
     {
         list.Children.Clear();
-        var files = Directory.Exists(Ffmpeg.Folder) ? new DirectoryInfo(Ffmpeg.Folder).GetFiles("*.mp4").OrderByDescending(f => f.LastWriteTime).ToList() : [];
+        var files = Ffmpeg.Clips().OrderByDescending(f => f.LastWriteTime).ToList();
         foreach (var f in files)
         {
             bool here = f.FullName == open;

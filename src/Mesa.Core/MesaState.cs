@@ -18,6 +18,8 @@ public sealed class MesaState
     public List<OutputDevice> MicOrder { get; set; } = [];
     /// <summary>Whether the user put the microphones in order. Until then Windows decides alone.</summary>
     public bool MicOrdered { get; set; }
+    /// <summary>How much noise is taken out of the microphone in clips. Zero means off.</summary>
+    public float MicNoise { get; set; }
     /// <summary>A null channel means the user asked to leave that program alone.</summary>
     public Dictionary<string, ChannelId?> Choices { get; set; } = [];
 

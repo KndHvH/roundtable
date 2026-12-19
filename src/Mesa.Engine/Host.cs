@@ -41,6 +41,7 @@ sealed class Host(string statePath)
         engine = new(audio, new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
         micOrder = new(engine.State, engine.Save);
         foreach (var (id, c) in engine.State.Channels) { var s = engine.Mixer[id]; s.Volume = c.Volume; s.Muted = c.Muted; s.Eq.SetGains(c.Gains); SetNoise(id, c.Noise); }
+        SetMicNoise(engine.State.MicNoise);
         keys = new(engine.State.Keys);
         keysShown = keys.ToSaved();
         using var ready = new ManualResetEventSlim();
@@ -99,6 +100,18 @@ sealed class Host(string statePath)
         else if (strength > 0) strip.Noise!.SetStrength(strength);
         else if (strip.Noise is { } old) { strip.Noise = null; old.Dispose(); }
         noise[id] = strength;
+    }
+
+    volatile bool micNoiseFailed;
+    void SetMicNoise(float strength)
+    {
+        strength = Math.Clamp(strength, 0, 1);
+        if (strength > 0 && recorder.MicNoise is null)
+            try { recorder.MicNoise = DeepFilter.Create(true); micNoiseFailed = false; }
+            catch (Exception e) { log.Write("microphone noise filter: " + e.Message); micNoiseFailed = true; strength = 0; }
+        if (strength > 0) recorder.MicNoise!.SetStrength(strength);
+        else if (recorder.MicNoise is { } old) { recorder.MicNoise = null; old.Dispose(); }
+        engine.State.MicNoise = strength;
     }
 
     // Windows volumes are slow to set, so a drag only applies its newest value once the queue is empty.
@@ -171,7 +184,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving), m.Levels(), mics);
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving), m.Levels(), mics, engine.State.MicNoise, micNoiseFailed);
     }
 
     void PauseKeys(bool pause)
@@ -227,6 +240,7 @@ sealed class Host(string statePath)
             case "clips": engine.State.Clips = c.Value > 0; engine.Save(); recorder.Retry(); if (!engine.State.Clips) recorder.Stop(); break;
             case "eq" when c.Channel is { } id && c.Gains is { Length: 5 } g: engine.Mixer[id].Eq.SetGains(g); gains[id] = g; break;
             case "noise" when c.Channel is { } id: SetNoise(id, c.Value); break;
+            case "micnoise": SetMicNoise(c.Value); break;
             case "micmute": Microphone.SetMuted(c.Value > 0); mic = Microphone.Read(); break;
         }
     }

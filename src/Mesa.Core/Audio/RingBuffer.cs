@@ -29,14 +29,17 @@ public sealed class RingBuffer
     }
 
     /// <summary>Adds buffered samples to <paramref name="output"/> and returns how many were added.</summary>
-    public int AddTo(Span<float> output)
+    public int AddTo(Span<float> output) => AddTo(output, out _);
+    /// <param name="peak">The loudest of the samples added.</param>
+    public int AddTo(Span<float> output, out float peak)
     {
+        peak = 0;
         lock (gate)
         {
             if (!primed && count < Prefill) return 0;
             primed = true;
             int n = Math.Min(count, output.Length);
-            for (int i = 0; i < n; i++) output[i] += data[(start + i) % Max];
+            for (int i = 0; i < n; i++) { float v = data[(start + i) % Max]; output[i] += v; peak = Math.Max(peak, Math.Abs(v)); }
             start = (start + n) % Max;
             count -= n;
             if (n < output.Length) primed = false;

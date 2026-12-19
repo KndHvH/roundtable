@@ -9,6 +9,7 @@ static class Program
     {
 #if DEBUG
         if (args is ["--fps", var report]) { Fps(report); return; }
+        if (args is ["--drag", var result]) { DragTest(result); return; }
         if (args is ["--shot", var file, var tab]) { Shot(file, int.Parse(tab)); return; }
 #endif
         using var one = new Mutex(true, @"Local\MesaWindow", out bool first);
@@ -18,6 +19,37 @@ static class Program
         new Application().Run(new MainWindow(() => client.Latest, client.Send));
     }
 #if DEBUG
+    // Plays the gestures on a table that is not on screen and checks the commands that come out.
+    static void DragTest(string file)
+    {
+        var sent = new List<Command>(); var lines = new List<string>();
+        ChannelView[] c = [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))];
+        var v = new EngineView(EngineStatus.Playing, true, null, [], [new("jogo", ChannelId.Game, false), new("solto", null, false)], c, .5f, false, "mic", .5f, false, [], new KeyScheme().ToSaved(), "");
+        var t = new TableView(); t.Changed += sent.Add;
+        t.Measure(new(600, 688)); t.Arrange(new(0, 0, 600, 688)); t.Show(v);
+        Point At(double angle, double r) => new(300 + Math.Cos(angle * Math.PI / 180) * r, 296 + Math.Sin(angle * Math.PI / 180) * r);
+        void Gesture(string name, Point from, Point to, Func<Command, bool> expected, bool twice = false)
+        {
+            sent.Clear(); t.Press(from, twice); if (!twice) t.Drag(to); t.Release(to);
+            lines.Add($"{(sent.Count == 1 && expected(sent[0]) ? "ok  " : "FAIL")} {name}: {string.Join("; ", sent.Select(s => $"{s.Name} {s.Channel} {s.Value:F2} {s.Text}"))}");
+        }
+        void Nothing(string name, Point from, Point to) { sent.Clear(); t.Press(from, false); t.Drag(to); t.Release(to); lines.Add($"{(sent.Count == 0 ? "ok  " : "FAIL")} {name}"); }
+        double half = TableGeometry.Radius(.5f);
+        Point gameIcon = At(225 - 22, 238), loose = new(172, 642);
+        Gesture("program to chat", gameIcon, At(315, 200), x => x is { Name: "assign", Channel: ChannelId.Chat, Text: "jogo" });
+        Gesture("program off the table", gameIcon, new(300, 642), x => x is { Name: "assign", Channel: null, Text: "jogo" });
+        Gesture("loose program to media", loose, At(45, 200), x => x is { Name: "assign", Channel: ChannelId.Media, Text: "solto" });
+        Nothing("program to the microphone is ignored", gameIcon, At(135, 200));
+        Nothing("program dropped where it was", gameIcon, At(225, 200));
+        Gesture("double click mutes chat", At(315, half), At(315, half), x => x is { Name: "mute", Channel: ChannelId.Chat, Value: 1 }, true);
+        Gesture("double click mutes the headphones", new(300, 296), new(300, 296), x => x is { Name: "mute", Channel: null, Value: 1 }, true);
+        Gesture("ball of game to the loud end", At(225, half), At(225, TableGeometry.Radius(1)), x => x is { Name: "volume", Channel: ChannelId.Game, Value: > .99f });
+        Gesture("ball of the microphone to zero", At(135, half), At(135, TableGeometry.Radius(0)), x => x is { Name: "micvolume", Value: < .01f });
+        Gesture("centre upwards", new(300, 296), new(300, 256), x => x is { Name: "volume", Channel: null, Value: > .69f and < .71f });
+        Nothing("moving after letting go", new(590, 20), At(225, 200));
+        System.IO.File.WriteAllLines(file, lines);
+    }
+
     // Counts drawn frames off screen with moving sample data: in use, in the background, and silent.
     static void Fps(string file)
     {
@@ -25,7 +57,7 @@ static class Program
         foreach (var (name, front, sound) in new[] { ("in use", true, true), ("background", false, true), ("in use, silent", true, false) })
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var keys = new Hotkeys().ToSaved();
+            var keys = new KeyScheme().ToSaved();
             EngineView Make() { float l = sound ? (float)Math.Abs(Math.Sin(clock.Elapsed.TotalSeconds * 5)) : 0; return new(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(c => new ChannelView(c, .5f, false, l, new float[5]))], 1, false, "Mic", .8f, false, [], keys, ""); }
             var frame = new System.Windows.Threading.DispatcherFrame();
             var w = new MainWindow(Make, _ => { }, front) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
@@ -44,7 +76,7 @@ static class Program
     {
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
         OutputDevice d = new("a", "Headphones (Exemplo)");
-        var v = new EngineView(EngineStatus.Playing, true, d, [d], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false)], c, .8f, false, "Mic", .82f, false, [], new Hotkeys().ToSaved(), "");
+        var v = new EngineView(EngineStatus.Playing, true, d, [d], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", .82f, false, [], new KeyScheme().ToSaved(), "");
         var app = new Application();
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         w.OpenTab(tab);

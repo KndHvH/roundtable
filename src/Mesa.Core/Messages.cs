@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace Mesa.Core;
 
-/// <param name="Name">start, stop, quit, volume, mute, assign, output, eq, noise, micvolume, micmute, bind, resetkeys, pausekeys or rate. No channel means the master.</param>
+/// <param name="Name">start, stop, quit, volume, mute, assign, output, eq, noise, micvolume, micmute, bind, resetkeys, pausekeys or rate. No channel means the volume of the headphones themselves.</param>
 public record Command(string Name, ChannelId? Channel = null, float Value = 0, string? Text = null, float[]? Gains = null, string? Target = null);
 public record ChannelView(ChannelId Id, float Volume, bool Muted, float Level, float[] Gains, float Noise = 0, bool NoiseFailed = false);
 public record EngineView(EngineStatus Status, bool On, OutputDevice? Headphones, IReadOnlyList<OutputDevice> Outputs, IReadOnlyList<ProgramInfo> Programs,
@@ -20,7 +20,7 @@ public static class Wire
 /// <summary>Distance from the centre of the table and volume are the same thing.</summary>
 public static class TableGeometry
 {
-    public const double Near = 118, Far = 268;
+    public const double Near = 105, Far = 245;
     public static double Radius(double volume) => Far - Math.Clamp(volume, 0, 1) * (Far - Near);
     public static double Volume(double radius) => Math.Clamp((Far - radius) / (Far - Near), 0, 1);
 }

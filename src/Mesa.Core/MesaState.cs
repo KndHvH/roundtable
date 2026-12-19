@@ -13,7 +13,6 @@ public sealed class MesaState
 
     /// <summary>Whether the mixer was on when last used, so it can come back by itself.</summary>
     public bool On { get; set; }
-    public float Master { get; set; } = 1;
     /// <summary>Shortcuts the user changed. Empty until the first change.</summary>
     public Dictionary<string, string> Keys { get; set; } = [];
     public Dictionary<ChannelId, SavedChannel> Channels { get; set; } = [];

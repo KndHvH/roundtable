@@ -17,7 +17,9 @@ sealed class Host(string statePath)
     Desktop? desktop;
     (string? Name, float Volume, bool Muted) mic;
     bool quit, dirty, keysPaused;
-    Hotkeys keys = new();
+    KeyScheme keys = new();
+    AudioSystem audio = null!;
+    (float Volume, bool Muted)? speaker;
     volatile Dictionary<string, string> keysShown = [];
     volatile string keyNote = "";
     PipeServer? pipe;
@@ -26,9 +28,9 @@ sealed class Host(string statePath)
     {
         using var one = new Mutex(true, @"Local\MesaEngine", out bool first);
         if (!first) return 3;
-        engine = new(new AudioSystem(log.Write), new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
+        audio = new(log.Write);
+        engine = new(audio, new StateStore(statePath), log.Write, () => Guard.Spawn(statePath));
         foreach (var (id, c) in engine.State.Channels) { var s = engine.Mixer[id]; s.Volume = c.Volume; s.Muted = c.Muted; s.Eq.SetGains(c.Gains); SetNoise(id, c.Noise); }
-        engine.Mixer.Master = engine.State.Master;
         keys = new(engine.State.Keys);
         keysShown = keys.ToSaved();
         using var ready = new ManualResetEventSlim();
@@ -67,8 +69,8 @@ sealed class Host(string statePath)
         return 0;
     }
 
-    // Zero means off. The last strength is kept so a shortcut can bring it back.
-    readonly ConcurrentDictionary<ChannelId, float> noise = [], lastNoise = [];
+    // Zero means off.
+    readonly ConcurrentDictionary<ChannelId, float> noise = [];
     readonly ConcurrentDictionary<ChannelId, bool> noiseFailed = [];
     void SetNoise(ChannelId id, float strength)
     {
@@ -80,17 +82,17 @@ sealed class Host(string statePath)
         else if (strength > 0) strip.Noise!.SetStrength(strength);
         else if (strip.Noise is { } old) { strip.Noise = null; old.Dispose(); }
         noise[id] = strength;
-        if (strength > 0) lastNoise[id] = strength;
     }
 
     void Do(Action a) { try { a(); } catch (Exception e) { log.Write("error: " + e); } }
-    void Poll() { engine.Refresh(); mic = Microphone.Read(); }
+    // While off there may be no chosen output yet, so follow the Windows default.
+    string? OutputId => engine.Snapshot.Headphones?.Id ?? audio.DefaultOutputId();
+    void Poll() { engine.Refresh(); mic = Microphone.Read(); speaker = Speaker.Read(OutputId); }
     void Toggle() { if (engine.IsOn) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn; engine.Save(); desktop?.Say(engine.IsOn ? "Mesa ligado" : "Mesa desligado", Plum); }
 
     void SaveLevels()
     {
         foreach (var id in Enum.GetValues<ChannelId>()) engine.State.Channels[id] = new(engine.Mixer[id].Volume, engine.Mixer[id].Muted, GainsOf(id), noise.GetValueOrDefault(id));
-        engine.State.Master = engine.Mixer.Master;
         engine.Save();
     }
     readonly ConcurrentDictionary<ChannelId, float[]> gains = [];
@@ -101,7 +103,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            m.Master, m.MasterMuted, mic.Name, mic.Volume, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote);
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Volume, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote);
     }
 
     void PauseKeys(bool pause)
@@ -111,27 +113,20 @@ sealed class Host(string statePath)
         desktop?.SetKeys(pause ? new Dictionary<Hotkey, HotkeyCommand>() : keys.Map);
     }
 
-    void Bind(string? target, string text)
+    void Bind(string? id, string text)
     {
         PauseKeys(false);
-        if (HotkeyCommand.FromId(target) is not { } command) return;
         var before = keys.ToSaved();
-        if (text == "") { keys.Remove(command); keyNote = ""; }
-        else
-        {
-            Hotkey key;
-            try { key = Hotkey.Parse(text); } catch (FormatException) { keyNote = "Use Ctrl, Alt ou Shift junto com outra tecla."; return; }
-            if (!keys.TryChange(command, key)) { keyNote = $"{key} já é usado por outro comando do Mesa."; return; }
-        }
+        if (id is null || !keys.TrySet(id, text)) { keyNote = id == "Next" ? "Use Ctrl, Alt ou Shift com outra tecla que ainda não esteja em uso." : text == "Delete" ? "Com o Geral em Ctrl + Alt, Delete é do Windows. Troque antes a tecla do Geral." : "Essa tecla não serve. Use F1 a F12, setas, Home, End, Insert ou Page Up e Down."; return; }
         desktop?.SetKeys(keys.Map);
-        if (text != "" && desktop?.BusyKeys.Contains(Hotkey.Parse(text).ToString()) == true)
+        if (desktop?.BusyKeys.Length > 0)
         {
+            keyNote = $"{string.Join(", ", desktop.BusyKeys)} já é usado por outro programa. Voltei para o anterior.";
             keys = new(before);
             desktop.SetKeys(keys.Map);
-            keyNote = $"{text} já é usado por outro programa.";
             return;
         }
-        if (text != "") keyNote = "Atalho trocado.";
+        keyNote = "Atalho trocado.";
         StoreKeys(keys.ToSaved());
     }
     void StoreKeys(Dictionary<string, string> saved) { keysShown = keys.ToSaved(); engine.State.Keys = saved; engine.Save(); }
@@ -151,9 +146,9 @@ sealed class Host(string statePath)
             case "start" when !engine.IsOn: case "stop" when engine.IsOn: Toggle(); break;
             case "quit": quit = true; break;
             case "volume" when c.Channel is { } id: engine.Mixer[id].Volume = c.Value; break;
-            case "volume": engine.Mixer.Master = c.Value; break;
+            case "volume": Speaker.SetVolume(OutputId, c.Value); speaker = Speaker.Read(OutputId); break;
             case "mute" when c.Channel is { } id: engine.Mixer[id].Muted = c.Value > 0; break;
-            case "mute": engine.Mixer.MasterMuted = c.Value > 0; break;
+            case "mute": Speaker.SetMuted(OutputId, c.Value > 0); speaker = Speaker.Read(OutputId); break;
             case "assign" when c.Text is { } program: engine.Assign(program, c.Channel); break;
             case "output" when c.Text is { } id: engine.UseOutput(id); break;
             case "eq" when c.Channel is { } id && c.Gains is { Length: 5 } g: engine.Mixer[id].Eq.SetGains(g); gains[id] = g; break;
@@ -184,23 +179,19 @@ sealed class Host(string statePath)
             mic = Microphone.Read();
             desktop?.Say(k.Action != HotkeyAction.Mute ? $"Microfone {mic.Volume * 100:F0}" : mic.Muted ? "Microfone no mudo" : "Microfone ligado", Pink);
         }
-        else if (!engine.IsOn) desktop?.Say("Mesa está desligado", Plum);
         else if (k.Target == HotkeyTarget.Master)
         {
-            var m = engine.Mixer;
-            if (k.Action == HotkeyAction.Mute) m.MasterMuted = !m.MasterMuted; else m.Master += step;
-            desktop?.Say(m.MasterMuted ? "Tudo no mudo" : $"Geral {m.Master * 100:F0}", Plum);
+            speaker = Speaker.Read(OutputId);
+            if (speaker is not { } now) { desktop?.Say("Fone desconectado", Plum); return; }
+            if (k.Action == HotkeyAction.Mute) Speaker.SetMuted(OutputId, !now.Muted); else Speaker.SetVolume(OutputId, now.Volume + step);
+            speaker = Speaker.Read(OutputId);
+            desktop?.Say(speaker?.Muted == true ? "Fone no mudo" : $"Geral {speaker?.Volume * 100:F0}", Plum);
         }
+        else if (!engine.IsOn) desktop?.Say("Mesa está desligado", Plum);
         else
         {
             int i = k.Target - HotkeyTarget.Game;
             var s = engine.Mixer[(ChannelId)i];
-            if (k.Action == HotkeyAction.ToggleNoise)
-            {
-                SetNoise((ChannelId)i, s.Noise is null ? lastNoise.GetValueOrDefault((ChannelId)i, .8f) : 0);
-                desktop?.Say(noiseFailed.GetValueOrDefault((ChannelId)i) ? "O filtro de ruído não abriu" : s.Noise is null ? $"{Names[i]} sem filtro de ruído" : $"Tirando ruído de {Names[i]}", Colors[i]);
-                return;
-            }
             if (k.Action == HotkeyAction.Mute) s.Muted = !s.Muted; else s.Volume += step;
             desktop?.Say(s.Muted ? $"{Names[i]} no mudo" : $"{Names[i]} {s.Volume * 100:F0}", Colors[i]);
         }

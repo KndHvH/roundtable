@@ -9,6 +9,8 @@ static class Look
     static SolidColorBrush B(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
     public static readonly Brush Room = B("#2a0b24"), Felt = B("#4a1640"), Felt2 = B("#5b2150"), Edge = B("#7d3a6e"), Text = B("#fdeef7"), Soft = B("#d3a9c6"), Pink = B("#ff9fc6");
     public static readonly Brush[] Channel = [B("#ff8438"), B("#a8dcff"), B("#ffd447")];
+    /// <summary>Channel colours plus the microphone.</summary>
+    public static readonly Brush[] Area = [.. Channel, Pink];
     public static readonly string[] Names = ["Jogo", "Conversa", "Mídia"];
     public static readonly FontFamily Font = new("Bahnschrift, Segoe UI");
     static readonly ControlTemplate Round = (ControlTemplate)XamlReader.Parse("""

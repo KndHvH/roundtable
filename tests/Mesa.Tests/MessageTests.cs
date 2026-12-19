@@ -8,9 +8,9 @@ public class MessageTests
     [Fact] public void Presets_fit_the_equalizer() => Assert.All(Presets.All, p => { Assert.Equal(5, p.Gains.Length); Assert.All(p.Gains, g => Assert.InRange(g, -12, 12)); });
     [Fact] public void Levels_survive_a_restart()
     {
-        var f = Path.Combine(Directory.CreateTempSubdirectory("mesa-test").FullName, "s.json"); var s = new MesaState { Master = .4f, On = true }; s.Channels[ChannelId.Chat] = new(.3f, true, [1, 2, 3, 4, 5]);
+        var f = Path.Combine(Directory.CreateTempSubdirectory("mesa-test").FullName, "s.json"); var s = new MesaState { On = true }; s.Channels[ChannelId.Chat] = new(.3f, true, [1, 2, 3, 4, 5]);
         new StateStore(f).Save(s); var r = new StateStore(f).Load();
-        Assert.True(r.On); Assert.Equal(.4f, r.Master); Assert.Equal(.3f, r.Channels[ChannelId.Chat].Volume); Assert.Equal([1, 2, 3, 4, 5], r.Channels[ChannelId.Chat].Gains);
+        Assert.True(r.On); Assert.Equal(.3f, r.Channels[ChannelId.Chat].Volume); Assert.Equal([1, 2, 3, 4, 5], r.Channels[ChannelId.Chat].Gains);
         Directory.Delete(Path.GetDirectoryName(f)!, true);
     }
 }

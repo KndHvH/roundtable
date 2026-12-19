@@ -1,12 +1,8 @@
 namespace Mesa.Core;
 
-public enum HotkeyAction { Mute, Down, Up, NextOutput, ToggleNoise }
+public enum HotkeyAction { Mute, Down, Up, NextOutput }
 public enum HotkeyTarget { None, Game, Chat, Media, Mic, Master }
-public record struct HotkeyCommand(HotkeyAction Action, HotkeyTarget Target)
-{
-    public string Id => $"{Action}.{Target}";
-    public static HotkeyCommand? FromId(string? id) => Hotkeys.Default.Values.Where(c => c.Id == id).Select(c => (HotkeyCommand?)c).FirstOrDefault();
-}
+public record struct HotkeyCommand(HotkeyAction Action, HotkeyTarget Target);
 
 /// <summary>Values match the Windows RegisterHotKey flags.</summary>
 [Flags] public enum KeyModifiers { None = 0, Alt = 1, Ctrl = 2, Shift = 4 }
@@ -47,44 +43,65 @@ public readonly record struct Hotkey(KeyModifiers Modifiers, int Key)
     }
 }
 
-public sealed class Hotkeys
+/// <summary>One holding key per channel and three commands shared by all of them.</summary>
+public sealed class KeyScheme
 {
-    public static IReadOnlyDictionary<Hotkey, HotkeyCommand> Default { get; } = Build();
-    readonly Dictionary<Hotkey, HotkeyCommand> map;
-    public Hotkeys() => map = new(Default);
-
-    /// <summary>Applies saved keys over the defaults. Empty text means the command has no key.</summary>
-    public Hotkeys(IReadOnlyDictionary<string, string> saved)
+    static readonly HotkeyTarget[] Channels = [HotkeyTarget.Game, HotkeyTarget.Chat, HotkeyTarget.Media, HotkeyTarget.Mic, HotkeyTarget.Master];
+    static readonly HotkeyAction[] Commands = [HotkeyAction.Mute, HotkeyAction.Down, HotkeyAction.Up];
+    readonly Dictionary<string, string> keys = new()
     {
-        map = Default.Where(p => !saved.ContainsKey(p.Value.Id)).ToDictionary(p => p.Key, p => p.Value);
-        foreach (var (id, text) in saved)
-            if (HotkeyCommand.FromId(id) is { } command && text != "")
-                try { map.TryAdd(Hotkey.Parse(text), command); } catch (FormatException) { }
+        ["Channel.Game"] = "Ctrl", ["Channel.Chat"] = "Shift", ["Channel.Media"] = "Alt", ["Channel.Mic"] = "Ctrl+Shift", ["Channel.Master"] = "Ctrl+Alt",
+        ["Key.Mute"] = "F6", ["Key.Down"] = "F7", ["Key.Up"] = "F8", ["Next"] = "Alt+Right"
+    };
+    public static readonly string[] HoldingKeys = ["Ctrl", "Shift", "Alt", "Ctrl+Shift", "Ctrl+Alt", "Alt+Shift", "Ctrl+Alt+Shift"];
+
+    public KeyScheme() { }
+    public KeyScheme(IReadOnlyDictionary<string, string> saved)
+    {
+        foreach (var (id, text) in saved) if (keys.ContainsKey(id) && Allowed(id, text)) keys[id] = text;
+        // A damaged file could give two channels the same key.
+        if (Build() is null) { var fresh = new KeyScheme(); foreach (var (id, text) in fresh.keys) keys[id] = text; }
     }
 
-    /// <summary>Every command and its key, ready to save or show.</summary>
-    public Dictionary<string, string> ToSaved() => Default.Values.ToDictionary(c => c.Id, c => map.Where(p => p.Value == c).Select(p => p.Key.ToString()).FirstOrDefault(""));
-    public void Remove(HotkeyCommand command) { foreach (var k in map.Where(p => p.Value == command).Select(p => p.Key).ToList()) map.Remove(k); }
-    public IReadOnlyDictionary<Hotkey, HotkeyCommand> Map => map;
+    public Dictionary<string, string> ToSaved() => new(keys);
+    public IReadOnlyDictionary<Hotkey, HotkeyCommand> Map => Build()!;
 
-    static Dictionary<Hotkey, HotkeyCommand> Build()
+    /// <summary>Changes one key. If another channel or command had it, the two trade places.</summary>
+    public bool TrySet(string id, string text)
     {
-        var m = new Dictionary<Hotkey, HotkeyCommand>();
-        foreach (var (target, modifiers) in new[] { (HotkeyTarget.Game, "Ctrl"), (HotkeyTarget.Chat, "Shift"), (HotkeyTarget.Media, "Alt"), (HotkeyTarget.Mic, "Ctrl+Shift"), (HotkeyTarget.Master, "Ctrl+Alt") })
-            foreach (var (action, key) in new[] { (HotkeyAction.Mute, "F6"), (HotkeyAction.Down, "F7"), (HotkeyAction.Up, "F8") })
-                m[Hotkey.Parse($"{modifiers}+{key}")] = new(action, target);
-        m[Hotkey.Parse("Alt+Right")] = new(HotkeyAction.NextOutput, HotkeyTarget.None);
-        foreach (var (target, modifier) in new[] { (HotkeyTarget.Game, "Ctrl"), (HotkeyTarget.Chat, "Shift"), (HotkeyTarget.Media, "Alt") })
-            m[Hotkey.Parse(modifier + "+F9")] = new(HotkeyAction.ToggleNoise, target);
-        return m;
+        if (!keys.TryGetValue(id, out var old) || !Allowed(id, text)) return false;
+        string kind = id.Split('.')[0];
+        var other = keys.FirstOrDefault(k => k.Key != id && k.Key.Split('.')[0] == kind && k.Value == text).Key;
+        keys[id] = text;
+        if (other is not null) keys[other] = old;
+        if (Build() is not null) return true;
+        keys[id] = old;
+        if (other is not null) keys[other] = text;
+        return false;
     }
 
-    /// <summary>Gives a command a new key. Returns false when another command already uses it.</summary>
-    public bool TryChange(HotkeyCommand command, Hotkey key)
+    /// <summary>Combinations that Windows itself needs.</summary>
+    static readonly Hotkey[] Reserved = [Hotkey.Parse("Ctrl+Alt+Delete"), Hotkey.Parse("Alt+F4"), Hotkey.Parse("Ctrl+Alt+F4")];
+
+    static bool Allowed(string id, string text)
     {
-        if (map.TryGetValue(key, out var owner)) return owner == command;
-        Remove(command);
-        map[key] = command;
-        return true;
+        if (id.StartsWith("Channel.")) return HoldingKeys.Contains(text);
+        try
+        {
+            if (id == "Next") return Hotkey.Parse(text).ToString() == text;
+            // Must be safe together with every holding key, so nothing that types text.
+            return text.Length > 1 && Hotkey.Parse("Shift+" + text).ToString() == "Shift+" + text;
+        }
+        catch (FormatException) { return false; }
+    }
+
+    Dictionary<Hotkey, HotkeyCommand>? Build()
+    {
+        var map = new Dictionary<Hotkey, HotkeyCommand>();
+        foreach (var c in Channels)
+            foreach (var a in Commands)
+                if (!map.TryAdd(Hotkey.Parse($"{keys["Channel." + c]}+{keys["Key." + a]}"), new(a, c))) return null;
+        if (Reserved.Any(r => map.ContainsKey(r) || Hotkey.Parse(keys["Next"]) == r)) return null;
+        return map.TryAdd(Hotkey.Parse(keys["Next"]), new(HotkeyAction.NextOutput, HotkeyTarget.None)) ? map : null;
     }
 }

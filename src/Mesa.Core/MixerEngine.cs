@@ -3,7 +3,7 @@ namespace Mesa.Core;
 
 public enum EngineStatus { Off, Playing, WaitingForHeadphones, NoHeadphones, NeedsSecondOutput, SinkLost, Failed }
 /// <param name="NeedsReopen">The program still plays straight to the headphones until it is reopened.</param>
-public record ProgramInfo(string Name, ChannelId? Channel, bool NeedsReopen);
+public record ProgramInfo(string Name, ChannelId? Channel, bool NeedsReopen, string? Path = null);
 public record EngineSnapshot(EngineStatus Status, OutputDevice? Headphones, IReadOnlyList<OutputDevice> Outputs, IReadOnlyList<ProgramInfo> Programs);
 
 /// <summary>Moves programs to a muted output and plays them mixed. Call every method from one thread.</summary>
@@ -120,7 +120,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
             if (IsOn)
                 try { direct = Follow(name, list, channel); }
                 catch (Exception e) { log($"{name}: {e.Message}"); direct = true; }
-            programs.Add(new(name, channel, direct));
+            programs.Add(new(name, channel, direct, list[0].Path));
         }
         foreach (var (name, c) in captured.ToList())
             if (!sessions.ContainsKey(name) && !audio.IsRunning(c.Root, name)) Release(name);

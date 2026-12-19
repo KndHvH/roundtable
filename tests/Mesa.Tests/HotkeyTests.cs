@@ -3,6 +3,8 @@ namespace Mesa.Tests;
 
 public class HotkeyTests
 {
+    static HotkeyCommand? Find(KeyScheme s, string key) => s.Map.TryGetValue(Hotkey.Parse(key), out var c) ? c : null;
+
     [Theory]
     [InlineData("Ctrl+F6", HotkeyAction.Mute, HotkeyTarget.Game)]
     [InlineData("Shift+F7", HotkeyAction.Down, HotkeyTarget.Chat)]
@@ -10,49 +12,27 @@ public class HotkeyTests
     [InlineData("Ctrl+Shift+F6", HotkeyAction.Mute, HotkeyTarget.Mic)]
     [InlineData("Ctrl+Alt+F8", HotkeyAction.Up, HotkeyTarget.Master)]
     [InlineData("Alt+Right", HotkeyAction.NextOutput, HotkeyTarget.None)]
-    [InlineData("Shift+F9", HotkeyAction.ToggleNoise, HotkeyTarget.Chat)]
-    public void Default_keys(string text, HotkeyAction action, HotkeyTarget target) =>
-        Assert.Equal(new HotkeyCommand(action, target), Hotkeys.Default[Hotkey.Parse(text)]);
+    public void Default_keys(string key, HotkeyAction action, HotkeyTarget target) => Assert.Equal(new HotkeyCommand(action, target), Find(new(), key));
 
-    [Fact] public void Defaults_cover_every_command_once()
+    [Fact] public void Five_channels_three_commands_and_the_output() => Assert.Equal(16, new KeyScheme().Map.Count);
+
+    [Fact] public void One_command_key_changes_every_channel()
     {
-        Assert.Equal(19, Hotkeys.Default.Count);
-        Assert.Equal(19, Hotkeys.Default.Values.Distinct().Count());
+        var s = new KeyScheme(); Assert.True(s.TrySet("Key.Up", "F10"));
+        Assert.Equal(HotkeyTarget.Game, Find(s, "Ctrl+F10")!.Value.Target); Assert.Equal(HotkeyTarget.Mic, Find(s, "Ctrl+Shift+F10")!.Value.Target); Assert.Null(Find(s, "Ctrl+F8"));
     }
 
-    [Fact] public void Text_round_trips() { foreach (var k in Hotkeys.Default.Keys) Assert.Equal(k, Hotkey.Parse(k.ToString())); }
-
-    [Theory] [InlineData("")] [InlineData("Ctrl")] [InlineData("F6")] [InlineData("Shift+A")] [InlineData("Ctrl+Nope")]
-    public void Unsafe_or_invalid_keys_are_refused(string text) => Assert.Throws<FormatException>(() => Hotkey.Parse(text));
-
-    [Fact] public void Duplicate_is_refused_and_the_old_map_is_kept()
+    [Fact] public void Taking_a_used_key_trades_places()
     {
-        var map = new Hotkeys();
-        Assert.False(map.TryChange(new(HotkeyAction.Up, HotkeyTarget.Game), Hotkey.Parse("Shift+F8")));
-        Assert.True(map.TryChange(new(HotkeyAction.Up, HotkeyTarget.Game), Hotkey.Parse("Ctrl+F10")));
-        Assert.Equal(new HotkeyCommand(HotkeyAction.Up, HotkeyTarget.Game), map.Map[Hotkey.Parse("Ctrl+F10")]);
-        Assert.False(map.Map.ContainsKey(Hotkey.Parse("Ctrl+F8")));
-        Assert.Equal(19, map.Map.Count);
-    }
-}
-
-public class HotkeySavingTests
-{
-    static readonly HotkeyCommand GameUp = new(HotkeyAction.Up, HotkeyTarget.Game);
-
-    [Fact] public void Changed_and_removed_keys_survive_a_restart()
-    {
-        var a = new Hotkeys();
-        Assert.True(a.TryChange(GameUp, Hotkey.Parse("Ctrl+Num8")));
-        a.Remove(new(HotkeyAction.Mute, HotkeyTarget.Chat));
-        var b = new Hotkeys(a.ToSaved());
-        Assert.Equal(GameUp, b.Map[Hotkey.Parse("Ctrl+Num8")]);
-        Assert.False(b.Map.ContainsKey(Hotkey.Parse("Ctrl+F8")));
-        Assert.False(b.Map.ContainsKey(Hotkey.Parse("Shift+F6")));
-        Assert.Equal(18, b.Map.Count);
+        var s = new KeyScheme(); Assert.True(s.TrySet("Channel.Game", "Alt"));
+        Assert.Equal(HotkeyTarget.Game, Find(s, "Alt+F6")!.Value.Target); Assert.Equal(HotkeyTarget.Media, Find(s, "Ctrl+F6")!.Value.Target); Assert.Equal(16, s.Map.Count);
     }
 
-    [Fact] public void Nothing_saved_means_defaults() => Assert.Equal(19, new Hotkeys(new Dictionary<string, string>()).Map.Count);
-    [Fact] public void Damaged_entries_are_skipped() => Assert.Equal(18, new Hotkeys(new Dictionary<string, string> { [GameUp.Id] = "???", ["nope"] = "Ctrl+F1" }).Map.Count);
-    [Fact] public void Shift_with_number_pad_is_refused() => Assert.Throws<FormatException>(() => Hotkey.Parse("Shift+Num8"));
+    [Theory] [InlineData("Key.Up", "A")] [InlineData("Key.Up", "Num8")] [InlineData("Key.Up", "")] [InlineData("Channel.Game", "Win")] [InlineData("Next", "F9")] [InlineData("Next", "Ctrl+F6")] [InlineData("Nope", "F9")] [InlineData("Key.Mute", "Delete")] [InlineData("Key.Mute", "F4")] [InlineData("Next", "Alt+F4")]
+    public void Unsafe_or_clashing_keys_are_refused_and_nothing_changes(string id, string key) { var s = new KeyScheme(); var before = s.ToSaved(); Assert.False(s.TrySet(id, key)); Assert.Equal(before, s.ToSaved()); }
+
+    [Fact] public void Delete_works_once_master_leaves_ctrl_alt() { var s = new KeyScheme(); Assert.True(s.TrySet("Channel.Master", "Alt+Shift")); Assert.True(s.TrySet("Key.Mute", "Delete")); Assert.Equal(HotkeyTarget.Chat, Find(s, "Shift+Delete")!.Value.Target); Assert.False(s.TrySet("Channel.Master", "Ctrl+Alt")); }
+    [Fact] public void Changes_survive_a_restart() { var s = new KeyScheme(); s.TrySet("Key.Mute", "Home"); Assert.Equal(s.ToSaved(), new KeyScheme(s.ToSaved()).ToSaved()); }
+    [Fact] public void Old_or_damaged_settings_fall_back() { var d = new KeyScheme().ToSaved(); Assert.Equal(d, new KeyScheme(new Dictionary<string, string> { ["Up.Game"] = "Ctrl+F8", ["Key.Up"] = "?", ["Channel.Chat"] = "Ctrl" }).ToSaved()); }
+    [Theory] [InlineData("")] [InlineData("Ctrl")] [InlineData("F6")] [InlineData("Shift+A")] [InlineData("Shift+Num8")] public void Parser_refuses(string t) => Assert.Throws<FormatException>(() => Hotkey.Parse(t));
 }

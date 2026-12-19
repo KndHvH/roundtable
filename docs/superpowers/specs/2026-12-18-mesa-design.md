@@ -43,18 +43,11 @@ DeepFilterNet3 (MIT ou Apache-2.0), compilado da fonte, em `third_party/deepfilt
 - **Vigia** (processo separado): se o motor sumir, restaura rotas e mudo na hora. Depois reinicia o motor se ele morrer. Após 3 falhas em 1 minuto, devolve as rotas e para.
 - Linguagem: C#/.NET 10.
 
+### Mesa em quatro áreas
+Jogo, Conversa, Mídia e Microfone. A bola de cada área é o volume. Cada programa aberto é um ícone: arrastar para outra área muda o canal, e "Fora da mesa" deixa como o Windows quer. No centro, Geral controla o volume do próprio aparelho.
+
 ### Atalhos globais
-Uma tecla por canal e sempre os mesmos três comandos. Todos editáveis. Esta tabela substitui a da maquete.
-
-| | Mudo | Abaixar | Aumentar |
-|---|---|---|---|
-| Jogo | Ctrl + F6 | Ctrl + F7 | Ctrl + F8 |
-| Conversa | Shift + F6 | Shift + F7 | Shift + F8 |
-| Mídia | Alt + F6 | Alt + F7 | Alt + F8 |
-| Microfone | Ctrl + Shift + F6 | Ctrl + Shift + F7 | Ctrl + Shift + F8 |
-| Geral | Ctrl + Alt + F6 | Ctrl + Alt + F7 | Ctrl + Alt + F8 |
-
-Alt + seta para a direita troca a saída. Ctrl, Shift ou Alt + F9 liga o filtro de ruído de Jogo, Conversa ou Mídia. Microfone: volume e mudo valem no Windows inteiro.
+Uma tecla por canal: Jogo = Ctrl, Conversa = Shift, Mídia = Alt, Microfone = Ctrl + Shift, Geral = Ctrl + Alt. Três comandos para todos: F6 mudo, F7 abaixa, F8 aumenta. Tudo editável; escolher uma tecla já usada troca as duas de lugar. Alt + seta para a direita troca a saída. Microfone vale no Windows inteiro.
 
 Cada atalho mostra um aviso curto que não tira o foco do jogo. Se outra aplicação já usa a tecla, o Mesa avisa e sugere outra.
 

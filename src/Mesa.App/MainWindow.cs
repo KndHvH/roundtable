@@ -135,12 +135,12 @@ sealed class MainWindow : Window
         UIElement Row(string text, Brush color, Button b) { var d = new DockPanel { Margin = new(0, 3, 0, 3) }; b.Width = 170; DockPanel.SetDock(b, Dock.Right); d.Children.Add(b); d.Children.Add(Look.Label(text, 17, color, true)); return d; }
         Button Key(string id, string name, Action click) { var b = keyButtons[id] = Look.Button("", click); b.Padding = new(8, 6, 8, 6); AutomationProperties.SetName(b, name); return b; }
         p.Children.Add(Look.Label("Segure a tecla do canal", 24, null, true));
-        foreach (var (id, name, color) in new[] { ("Game", "Jogo", Look.Area[0]), ("Chat", "Conversa", Look.Area[1]), ("Media", "Mídia", Look.Area[2]), ("Mic", "Microfone", Look.Area[3]), ("Master", "Geral", Look.Text) })
+        foreach (var (id, name, color) in new[] { ("Game", "Jogo", Look.Area[0]), ("Chat", "Conversa", Look.Area[1]), ("Media", "Mídia", Look.Area[2]), ("Mic", "Microfone", Look.Area[3]) })
         {
             string key = "Channel." + id;
             p.Children.Add(Row(name, color, Key(key, "Tecla de " + name, () => Picker.Open(keyButtons[key], KeyScheme.HoldingKeys.Select(k => (Pretty(k), view?.Keys.GetValueOrDefault(key) == k, (Action)(() => send(new("bind", Text: k, Target: key)))))))));
         }
-        p.Children.Add(Look.Label("Canais com a mesma tecla mudam juntos.", 14, Look.Soft));
+        p.Children.Add(Look.Label("Canais com a mesma tecla mudam juntos. O Geral segue o volume do teclado.", 14, Look.Soft));
         var h = Look.Label("e aperte o comando", 24, null, true); h.Margin = new(0, 14, 0, 0); p.Children.Add(h);
         foreach (var (id, name) in new[] { ("Key.Mute", "Mudo"), ("Key.Down", "Abaixar"), ("Key.Up", "Aumentar") }) p.Children.Add(Row(name, Look.Text, Key(id, "Tecla para " + name, () => StartRecording(id))));
         example.Margin = new(0, 6, 0, 14); p.Children.Add(example);

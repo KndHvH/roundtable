@@ -47,7 +47,7 @@ DeepFilterNet3 (MIT ou Apache-2.0), compilado da fonte, em `third_party/deepfilt
 Jogo, Conversa, Mídia e Microfone. A bola de cada área é o volume. Cada programa aberto é um ícone: arrastar para outra área muda o canal, e "Fora da mesa" deixa como o Windows quer. No centro, Geral controla o volume do próprio aparelho.
 
 ### Atalhos globais
-Uma tecla por canal: Jogo = Ctrl, Conversa = Shift, Mídia = Alt, Microfone = Ctrl + Shift, Geral = Ctrl + Alt. Três comandos para todos: F6 mudo, F7 abaixa, F8 aumenta. Tudo editável. Canais podem dividir a mesma tecla e mudam juntos; dois comandos não podem, então trocam de lugar. Alt + seta para a direita troca a saída. Microfone vale no Windows inteiro.
+Uma tecla por canal: Jogo = Ctrl, Conversa = Shift, Mídia = Alt, Microfone = Ctrl + Shift. Geral não tem atalho: é o volume do Windows, já controlado pelo teclado. Três comandos para todos: F6 mudo, F7 abaixa, F8 aumenta. Tudo editável. Canais podem dividir a mesma tecla e mudam juntos; dois comandos não podem, então trocam de lugar. Alt + seta para a direita troca a saída. Microfone vale no Windows inteiro.
 
 Cada atalho mostra um aviso curto que não tira o foco do jogo. Se outra aplicação já usa a tecla, o Mesa avisa e sugere outra.
 

@@ -1,7 +1,7 @@
 namespace Mesa.Core;
 
 public enum HotkeyAction { Mute, Down, Up, NextOutput }
-public enum HotkeyTarget { Game, Chat, Media, Mic, Master }
+public enum HotkeyTarget { Game, Chat, Media, Mic }
 /// <summary>One command for every channel that shares the holding key.</summary>
 public record HotkeyCommand(HotkeyAction Action, params HotkeyTarget[] Targets)
 {
@@ -51,11 +51,11 @@ public readonly record struct Hotkey(KeyModifiers Modifiers, int Key)
 /// <summary>One holding key per channel, which channels may share, and three commands shared by all of them.</summary>
 public sealed class KeyScheme
 {
-    static readonly HotkeyTarget[] Channels = [HotkeyTarget.Game, HotkeyTarget.Chat, HotkeyTarget.Media, HotkeyTarget.Mic, HotkeyTarget.Master];
+    static readonly HotkeyTarget[] Channels = [HotkeyTarget.Game, HotkeyTarget.Chat, HotkeyTarget.Media, HotkeyTarget.Mic];
     static readonly HotkeyAction[] Commands = [HotkeyAction.Mute, HotkeyAction.Down, HotkeyAction.Up];
     readonly Dictionary<string, string> keys = new()
     {
-        ["Channel.Game"] = "Ctrl", ["Channel.Chat"] = "Shift", ["Channel.Media"] = "Alt", ["Channel.Mic"] = "Ctrl+Shift", ["Channel.Master"] = "Ctrl+Alt",
+        ["Channel.Game"] = "Ctrl", ["Channel.Chat"] = "Shift", ["Channel.Media"] = "Alt", ["Channel.Mic"] = "Ctrl+Shift",
         ["Key.Mute"] = "F6", ["Key.Down"] = "F7", ["Key.Up"] = "F8", ["Next"] = "Alt+Right"
     };
     public static readonly string[] HoldingKeys = ["Ctrl", "Shift", "Alt", "Ctrl+Shift", "Ctrl+Alt", "Alt+Shift", "Ctrl+Alt+Shift"];

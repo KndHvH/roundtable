@@ -5,24 +5,23 @@ using System.Windows.Input;
 using System.Windows.Media;
 namespace Mesa.App;
 
-/// <summary>A round table with four areas. The ball in each area is its volume; program icons are dragged between areas.</summary>
+/// <summary>A round table with three areas. The ball in each area is its volume; program icons are dragged between areas.</summary>
 sealed class TableView : FrameworkElement
 {
-    public const int Mic = 3;
     const int Outside = 7;
     const double W = 600, H = 688, Edge = 292, Hub = 58, Ball = 39, Chip = 21;
     static readonly Point Centre = new(300, 296);
-    static readonly double[] Angles = [225, 315, 45, 135];
-    static readonly (double R, double Turn)[] Slots = [(238, -22), (238, 22), (172, -29), (172, 29), (238, -36), (238, 36)];
-    static readonly Brush[] Calm = [.. Look.Area.Select(b => Tint(b, .13))], Chosen = [.. Look.Area.Select(b => Tint(b, .24))], Target = [.. Look.Area.Select(b => Tint(b, .45))];
+    static readonly double[] Angles = [210, 330, 90];
+    static readonly (double R, double Turn)[] Slots = [(238, -30), (238, 30), (165, -38), (165, 38), (238, -50), (238, 50)];
+    static readonly Brush[] Track = [.. Look.Channel.Select(b => Tint(b, .3))], Calm = [.. Look.Channel.Select(b => Tint(b, .13))], Chosen = [.. Look.Channel.Select(b => Tint(b, .24))], Target = [.. Look.Channel.Select(b => Tint(b, .45))];
     static readonly Geometry[] Wedges = [.. Angles.Select(Wedge)];
-    readonly float[] shown = new float[4], target = new float[4], levels = new float[4];
+    readonly float[] shown = new float[3], target = new float[3], levels = new float[3];
     readonly List<(ProgramInfo Program, Point At)> chips = [];
     EngineView? view;
     string lastLook = "-";
     long holdUntil; // right after a change here, older news must not pull a ball back
     int ball = -1;
-    double hubFrom, hubStart;
+    double hubFrom, hubStart, grab;
     ProgramInfo? carried;
     Point hand;
 
@@ -37,16 +36,18 @@ sealed class TableView : FrameworkElement
     static Point Polar(double degrees, double r) => Centre + new Vector(Math.Cos(degrees * Math.PI / 180) * r, Math.Sin(degrees * Math.PI / 180) * r);
     static Geometry Wedge(double middle)
     {
-        var f = new PathFigure(Centre, [new LineSegment(Polar(middle - 45, Edge), true), new ArcSegment(Polar(middle + 45, Edge), new(Edge, Edge), 0, false, SweepDirection.Clockwise, true)], true);
+        var f = new PathFigure(Centre, [new LineSegment(Polar(middle - 60, Edge), true), new ArcSegment(Polar(middle + 60, Edge), new(Edge, Edge), 0, false, SweepDirection.Clockwise, true)], true);
         var g = new PathGeometry([f]); g.Freeze(); return g;
     }
+    /// <summary>How far a point is along the line of an area.</summary>
+    static double Along(int i, Point p) { double a = Angles[i] * Math.PI / 180; var v = p - Centre; return v.X * Math.Cos(a) + v.Y * Math.Sin(a); }
     Point At(int i) => Polar(Angles[i], TableGeometry.Radius(shown[i]));
     double Scale => Math.Min(ActualWidth / W, ActualHeight / H);
     Matrix Fit { get { double k = Scale; return new(k, 0, 0, k, (ActualWidth - W * k) / 2, (ActualHeight - H * k) / 2); } }
     Point ToTable(Point p) { var m = Fit; if (!m.HasInverse) return p; m.Invert(); return m.Transform(p); }
-    static int AreaAt(Point p) { var v = p - Centre; return v.Length > Edge ? -1 : v.Y < 0 ? (v.X < 0 ? 0 : 1) : v.X < 0 ? Mic : 2; }
-    float VolumeOf(int i) => view is null ? 0 : i == Mic ? view.MicVolume : view.Channels[i].Volume;
-    bool MutedOf(int i) => view is not null && (i == Mic ? view.MicMuted : view.Channels[i].Muted);
+    static int AreaAt(Point p) { var v = p - Centre; double a = (Math.Atan2(v.Y, v.X) * 180 / Math.PI + 360) % 360; return v.Length > Edge ? -1 : a is >= 30 and < 150 ? 2 : a is >= 150 and < 270 ? 0 : 1; }
+    float VolumeOf(int i) => view?.Channels[i].Volume ?? 0;
+    bool MutedOf(int i) => view?.Channels[i].Muted == true;
 
     public void Show(EngineView? v)
     {
@@ -54,8 +55,8 @@ sealed class TableView : FrameworkElement
         if (ReferenceEquals(v, view)) return;
         view = v;
         if (v is null) { if (lastLook != "") { lastLook = ""; chips.Clear(); InvalidateVisual(); } return; }
-        for (int i = 0; i < 4; i++) if (ball != i && Environment.TickCount64 > holdUntil) { target[i] = VolumeOf(i); if (first) shown[i] = target[i]; }
-        var look = $"{v.Status}{v.Master:F2}{v.MasterMuted}{v.MicMuted}{string.Join(',', v.Channels.Select(c => c.Muted))}{string.Join('|', v.Programs)}";
+        for (int i = 0; i < 3; i++) if (ball != i && Environment.TickCount64 > holdUntil) { target[i] = VolumeOf(i); if (first) shown[i] = target[i]; }
+        var look = $"{v.Status}{v.Master:F2}{v.MasterMuted}{string.Join(',', v.Channels.Select(c => c.Muted))}{string.Join('|', v.Programs)}";
         if (look == lastLook) return;
         lastLook = look;
         Arrange(v.Programs);
@@ -78,11 +79,11 @@ sealed class TableView : FrameworkElement
     public bool Animate(double seconds)
     {
         bool moved = false, rings = false, playing = view?.Status == EngineStatus.Playing;
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 3; i++)
         {
             float gap = target[i] - shown[i];
             if (gap != 0) { shown[i] = Math.Abs(gap) < .002f ? target[i] : shown[i] + gap * (float)(1 - Math.Exp(-seconds / .05)); moved = true; }
-            float level = playing && i != Mic ? MathF.Sqrt(Math.Min(1, view!.Channels[i].Level)) : 0, rise = level - levels[i];
+            float level = playing ? MathF.Sqrt(Math.Min(1, view!.Channels[i].Level)) : 0, rise = level - levels[i];
             if (rise != 0) { levels[i] = Math.Abs(rise) < .004f ? level : levels[i] + rise * (float)(1 - Math.Exp(-seconds / (rise > 0 ? .025 : .09))); rings = true; }
         }
         if (moved) InvalidateVisual();
@@ -93,13 +94,13 @@ sealed class TableView : FrameworkElement
     /// <summary>Only the rings change on most frames, so they are drawn apart from the rest.</summary>
     public sealed class RingLayer(TableView table) : FrameworkElement
     {
-        static readonly Pen[] Pens = [.. Look.Area.Select(b => { var p = new Pen(b, 2); p.Freeze(); return p; })];
+        static readonly Pen[] Pens = [.. Look.Channel.Select(b => { var p = new Pen(b, 2); p.Freeze(); return p; })];
         public int Frames { get; private set; }
         protected override void OnRender(DrawingContext d)
         {
             Frames++;
             d.PushTransform(new MatrixTransform(table.Fit));
-            for (int i = 0; i < 4; i++) if (table.levels[i] > .01) { double r = Ball + 1 + table.levels[i] * 18; d.DrawEllipse(null, Pens[i], table.At(i), r, r); }
+            for (int i = 0; i < 3; i++) if (table.levels[i] > .01) { double r = Ball + 1 + table.levels[i] * 18; d.DrawEllipse(null, Pens[i], table.At(i), r, r); }
             d.Pop();
         }
     }
@@ -109,11 +110,11 @@ sealed class TableView : FrameworkElement
     {
         target[i] = shown[i] = (float)Math.Clamp(v, 0, 1);
         holdUntil = Environment.TickCount64 + 250;
-        Changed?.Invoke(i == Mic ? new("micvolume", null, shown[i]) : new("volume", (ChannelId)i, shown[i]));
+        Changed?.Invoke(new("volume", (ChannelId)i, shown[i]));
         InvalidateVisual(); Rings.InvalidateVisual();
     }
     void SetHub(double v) => Changed?.Invoke(new("volume", null, (float)Math.Clamp(v, 0, 1)));
-    void ToggleMute(int i) => Changed?.Invoke(i == Mic ? new("micmute", null, MutedOf(i) ? 0 : 1) : new("mute", (ChannelId)i, MutedOf(i) ? 0 : 1));
+    void ToggleMute(int i) => Changed?.Invoke(new("mute", (ChannelId)i, MutedOf(i) ? 0 : 1));
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -124,8 +125,8 @@ sealed class TableView : FrameworkElement
     {
         if (view is null) return;
         hand = p;
-        for (int i = 0; i < 4; i++)
-            if ((p - At(i)).Length <= Ball) { Select(i); if (twice) ToggleMute(i); else { ball = i; CaptureMouse(); } return; }
+        for (int i = 0; i < 3; i++)
+            if ((p - At(i)).Length <= Ball) { Select(i); if (twice) ToggleMute(i); else { ball = i; grab = Along(i, p) - TableGeometry.Radius(shown[i]); CaptureMouse(); } return; }
         foreach (var c in chips) if ((p - c.At).Length <= Chip + 3) { carried = c.Program; CaptureMouse(); InvalidateVisual(); return; }
         if ((p - Centre).Length <= Hub) { if (twice) Changed?.Invoke(new("mute", null, view.MasterMuted ? 0 : 1)); else { ball = 4; hubFrom = p.Y; hubStart = view.Master; CaptureMouse(); } return; }
         if (AreaAt(p) is >= 0 and var area) Select(area);
@@ -137,10 +138,8 @@ sealed class TableView : FrameworkElement
         if (ball == 4) { SetHub(hubStart + (hubFrom - p.Y) / 200); return; }
         if (ball >= 0)
         {
-            // Only movement along the area's own line counts.
-            double a = Angles[ball] * Math.PI / 180;
-            var v = p - Centre;
-            SetVolume(ball, TableGeometry.Volume(v.X * Math.Cos(a) + v.Y * Math.Sin(a)));
+            // The ball keeps the distance it had to the pointer, so it never jumps when grabbed.
+            SetVolume(ball, TableGeometry.Volume(Along(ball, p) - grab));
             return;
         }
         var over = chips.FirstOrDefault(c => (p - c.At).Length <= Chip + 3).Program;
@@ -153,8 +152,8 @@ sealed class TableView : FrameworkElement
         {
             int area = AreaAt(p);
             ChannelId? channel = area < 0 ? null : (ChannelId)area;
-            if (area != Mic && channel != program.Channel) Changed?.Invoke(new("assign", channel, 0, program.Name));
-            if (area is >= 0 and not Mic) Select(area);
+            if (channel != program.Channel) Changed?.Invoke(new("assign", channel, 0, program.Name));
+            if (area >= 0) Select(area);
         }
         ReleaseMouseCapture();
         LetGo();
@@ -175,8 +174,8 @@ sealed class TableView : FrameworkElement
         e.Handled = true;
         switch (e.Key)
         {
-            case Key.Left: Select((Selected + 3) % 4); break;
-            case Key.Right: Select((Selected + 1) % 4); break;
+            case Key.Left: Select((Selected + 2) % 3); break;
+            case Key.Right: Select((Selected + 1) % 3); break;
             case Key.Up: SetVolume(Selected, target[Selected] + .05); break;
             case Key.Down: SetVolume(Selected, target[Selected] - .05); break;
             case Key.Space: ToggleMute(Selected); break;
@@ -192,18 +191,19 @@ sealed class TableView : FrameworkElement
         d.PushTransform(new MatrixTransform(Fit));
         d.DrawEllipse(Look.Felt, null, Centre, Edge, Edge);
         int over = carried is null ? -1 : AreaAt(hand);
-        for (int i = 0; i < 4; i++) d.DrawGeometry(i == over && i != Mic ? Target[i] : i == Selected ? Chosen[i] : Calm[i], new(Look.Room, 7), Wedges[i]);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 3; i++) d.DrawGeometry(i == over ? Target[i] : i == Selected ? Chosen[i] : Calm[i], new(Look.Room, 7), Wedges[i]);
+        for (int i = 0; i < 3; i++)
         {
-            d.DrawLine(new(Look.Area[i], 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, DashStyle = new([0, 3], 0), DashCap = PenLineCap.Round }, Polar(Angles[i], TableGeometry.Near), Polar(Angles[i], TableGeometry.Far));
             var p = At(i);
+            d.DrawLine(new(Track[i], 10) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Polar(Angles[i], TableGeometry.Near), Polar(Angles[i], TableGeometry.Far));
+            d.DrawLine(new(Look.Channel[i], 10) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Polar(Angles[i], TableGeometry.Near), p);
             bool muted = MutedOf(i);
-            d.DrawEllipse(muted ? Look.Room : Look.Area[i], new(i == Selected ? Brushes.White : Look.Area[i], i == Selected && IsKeyboardFocused ? 5 : 3), p, Ball, Ball);
+            d.DrawEllipse(muted ? Look.Room : Look.Channel[i], new(i == Selected ? Brushes.White : Look.Channel[i], i == Selected && IsKeyboardFocused ? 5 : 3), p, Ball, Ball);
             var ink = muted ? Look.Text : Look.Room;
-            Write(d, i == Mic ? "Mic" : Look.Names[i], 14, ink, p + new Vector(0, -10));
+            Write(d, Look.Names[i], 14, ink, p + new Vector(0, -10));
             Write(d, muted ? "mudo" : $"{shown[i] * 100:F0}", 19, ink, p + new Vector(0, 10));
         }
-        for (int i = 0; i < 3; i++) if (view?.Programs.Count(p => p.Channel == (ChannelId)i) is { } n && n > Slots.Length) Write(d, $"+{n - Slots.Length}", 15, Look.Text, Polar(Angles[i], 272));
+        for (int i = 0; i < 3; i++) if (view?.Programs.Count(p => p.Channel == (ChannelId)i) is { } n && n > Slots.Length) Write(d, $"+{n - Slots.Length}", 15, Look.Text, Polar(Angles[i] + 13, 272));
         var outside = new Rect(20, 604, 560, 76);
         d.DrawRoundedRectangle(carried is not null && over < 0 ? Look.Felt2 : null, new(Look.Edge, 1.5), outside, 18, 18);
         Write(d, "Fora da mesa", 14, Look.Soft, new(82, 642));

@@ -53,6 +53,8 @@ public sealed class KeyScheme
 {
     static readonly HotkeyTarget[] Channels = [HotkeyTarget.Game, HotkeyTarget.Chat, HotkeyTarget.Media, HotkeyTarget.Mic];
     static readonly HotkeyAction[] Commands = [HotkeyAction.Mute, HotkeyAction.Down, HotkeyAction.Up];
+    /// <summary>The microphone is only on or off.</summary>
+    static bool Has(HotkeyTarget target, HotkeyAction action) => target != HotkeyTarget.Mic || action == HotkeyAction.Mute;
     readonly Dictionary<string, string> keys = new()
     {
         ["Channel.Game"] = "Ctrl", ["Channel.Chat"] = "Shift", ["Channel.Media"] = "Alt", ["Channel.Mic"] = "Ctrl+Shift",
@@ -104,7 +106,10 @@ public sealed class KeyScheme
         var map = new Dictionary<Hotkey, HotkeyCommand>();
         foreach (var group in Channels.GroupBy(c => keys["Channel." + c]))
             foreach (var a in Commands)
-                if (!map.TryAdd(Hotkey.Parse($"{group.Key}+{keys["Key." + a]}"), new(a, [.. group]))) return null;
+            {
+                HotkeyTarget[] targets = [.. group.Where(c => Has(c, a))];
+                if (targets.Length > 0 && !map.TryAdd(Hotkey.Parse($"{group.Key}+{keys["Key." + a]}"), new(a, targets))) return null;
+            }
         if (Reserved.Any(r => map.ContainsKey(r) || Hotkey.Parse(keys["Next"]) == r)) return null;
         return map.TryAdd(Hotkey.Parse(keys["Next"]), new(HotkeyAction.NextOutput)) ? map : null;
     }

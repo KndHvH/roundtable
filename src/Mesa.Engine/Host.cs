@@ -15,7 +15,7 @@ sealed class Host(string statePath)
     readonly Log log = new(statePath);
     MixerEngine engine = null!;
     Desktop? desktop;
-    (string? Name, float Volume, bool Muted) mic;
+    (string? Name, bool Muted) mic;
     bool quit, dirty, keysPaused;
     KeyScheme keys = new();
     AudioSystem audio = null!;
@@ -56,6 +56,7 @@ sealed class Host(string statePath)
         while (!quit)
         {
             if (queue.TryTake(out var action, 1000)) Do(action);
+            if (unsettled && queue.Count == 0) { unsettled = false; Do(Settle); }
             if (sinceRefresh.ElapsedMilliseconds < 1000) continue;
             Do(Poll);
             if (dirty) { Do(SaveLevels); dirty = false; }
@@ -84,6 +85,15 @@ sealed class Host(string statePath)
         noise[id] = strength;
     }
 
+    // Windows volumes are slow to set, so a drag only applies its newest value once the queue is empty.
+    bool unsettled;
+    float? wantedVolume;
+    void Settle()
+    {
+        if (wantedVolume is { } v) { wantedVolume = null; Speaker.SetVolume(OutputId, v); speaker = Speaker.Read(OutputId); }
+        engine.ApplyLevels();
+    }
+
     void Do(Action a) { try { a(); } catch (Exception e) { log.Write("error: " + e); } }
     // While off there may be no chosen output yet, so follow the Windows default.
     string? OutputId => engine.Snapshot.Headphones?.Id ?? audio.DefaultOutputId();
@@ -102,8 +112,8 @@ sealed class Host(string statePath)
     {
         var s = engine.Snapshot;
         var m = engine.Mixer;
-        return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Volume, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote);
+        return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, engine.Simple ? 0 : m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.Simple);
     }
 
     void PauseKeys(bool pause)
@@ -140,31 +150,31 @@ sealed class Host(string statePath)
             case "bind": Bind(c.Target, c.Text ?? ""); return;
             case "resetkeys": keys = new(); desktop?.SetKeys(keys.Map); keyNote = "Atalhos originais de volta."; StoreKeys([]); return;
         }
-        dirty = true;
+        dirty = unsettled = true;
         switch (c.Name)
         {
             case "start" when !engine.IsOn: case "stop" when engine.IsOn: Toggle(); break;
             case "quit": quit = true; break;
             case "volume" when c.Channel is { } id: engine.Mixer[id].Volume = c.Value; break;
-            case "volume": Speaker.SetVolume(OutputId, c.Value); speaker = Speaker.Read(OutputId); break;
+            case "volume": wantedVolume = Math.Clamp(c.Value, 0, 1); if (speaker is { } was) speaker = (wantedVolume.Value, was.Muted); break;
             case "mute" when c.Channel is { } id: engine.Mixer[id].Muted = c.Value > 0; break;
             case "mute": Speaker.SetMuted(OutputId, c.Value > 0); speaker = Speaker.Read(OutputId); break;
             case "assign" when c.Text is { } program: engine.Assign(program, c.Channel); break;
             case "output" when c.Text is { } id: engine.UseOutput(id); break;
             case "eq" when c.Channel is { } id && c.Gains is { Length: 5 } g: engine.Mixer[id].Eq.SetGains(g); gains[id] = g; break;
             case "noise" when c.Channel is { } id: SetNoise(id, c.Value); break;
-            case "micvolume": Microphone.SetVolume(c.Value); mic = Microphone.Read(); break;
             case "micmute": Microphone.SetMuted(c.Value > 0); mic = Microphone.Read(); break;
         }
     }
 
     void Press(HotkeyCommand k)
     {
-        dirty = true;
+        dirty = unsettled = true;
         float step = k.Action == HotkeyAction.Up ? .05f : -.05f;
         if (k.Action == HotkeyAction.NextOutput)
         {
-            var options = engine.Snapshot.Outputs.Where(d => d.Id != engine.State.SinkId).ToList();
+            if (!engine.IsOn) { desktop?.Say("Mesa está desligado", Plum); return; }
+            var options = engine.Snapshot.Outputs.ToList();
             if (options.Count < 2) { desktop?.Say("Só há uma saída para usar", Plum); return; }
             int at = options.FindIndex(d => d.Id == engine.Snapshot.Headphones?.Id);
             var next = options[(at + 1) % options.Count];
@@ -180,7 +190,7 @@ sealed class Host(string statePath)
             foreach (var t in ready)
                 if (k.Action == HotkeyAction.Mute) SetMuted(t, mute); else SetVolume(t, Read(t).Volume + step);
             mic = Microphone.Read();
-            desktop?.Say(string.Join(", ", ready.Select(t => NameOf(t) + (Read(t).Muted ? " no mudo" : $" {Read(t).Volume * 100:F0}"))), ColorOf(ready[0]));
+            desktop?.Say(string.Join(", ", ready.Select(t => NameOf(t) + (Read(t).Muted ? " no mudo" : t == HotkeyTarget.Mic ? " ligado" : $" {Read(t).Volume * 100:F0}"))), ColorOf(ready[0]));
         }
     }
 
@@ -193,7 +203,7 @@ sealed class Host(string statePath)
     };
     (float Volume, bool Muted) Read(HotkeyTarget t) => t switch
     {
-        HotkeyTarget.Mic => (mic.Volume, mic.Muted),
+        HotkeyTarget.Mic => (1, mic.Muted),
         _ => (engine.Mixer[(ChannelId)t].Volume, engine.Mixer[(ChannelId)t].Muted)
     };
     void SetMuted(HotkeyTarget t, bool muted)
@@ -202,7 +212,7 @@ sealed class Host(string statePath)
     }
     void SetVolume(HotkeyTarget t, float volume)
     {
-        if (t == HotkeyTarget.Mic) Microphone.SetVolume(volume); else engine.Mixer[(ChannelId)t].Volume = volume;
+        if (t != HotkeyTarget.Mic) engine.Mixer[(ChannelId)t].Volume = volume;
     }
 
     void OpenWindow()

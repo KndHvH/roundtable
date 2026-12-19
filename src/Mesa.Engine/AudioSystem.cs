@@ -45,11 +45,24 @@ sealed class AudioSystem(Action<string> log) : IAudioSystem
                     using var s = sessions[i];
                     uint pid = s.GetProcessID;
                     if (pid == 0 || pid == Environment.ProcessId || s.State == AudioSessionState.AudioSessionStateExpired) continue;
-                    if (ProcessInfo.PathOf(pid) is { } path) list.Add(new(pid, Path.GetFileNameWithoutExtension(path), path, d.ID, s.State == AudioSessionState.AudioSessionStateActive));
+                    if (ProcessInfo.PathOf(pid) is { } path) list.Add(new(pid, Path.GetFileNameWithoutExtension(path), path, d.ID, s.State == AudioSessionState.AudioSessionStateActive, s.SimpleAudioVolume.Volume, s.SimpleAudioVolume.Mute));
                 }
             }
         return list;
     }
+
+    public void SetLevel(uint pid, string deviceId, float volume, bool muted) => With(deviceId, d =>
+    {
+        var sessions = d.AudioSessionManager.Sessions;
+        for (int i = 0; i < sessions.Count; i++)
+        {
+            using var s = sessions[i];
+            if (s.GetProcessID != pid) continue;
+            s.SimpleAudioVolume.Volume = Math.Clamp(volume, 0, 1);
+            s.SimpleAudioVolume.Mute = muted;
+        }
+        return true;
+    });
 
     public string[] GetRoutes(uint pid) => [.. Enumerable.Range(0, Roles).Select(r => AppRouter.Get(pid, r))];
     public bool SetRoutes(uint pid, string[] routes)

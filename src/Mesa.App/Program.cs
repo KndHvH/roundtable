@@ -24,7 +24,7 @@ static class Program
     {
         var sent = new List<Command>(); var lines = new List<string>();
         ChannelView[] c = [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))];
-        var v = new EngineView(EngineStatus.Playing, true, null, [], [new("jogo", ChannelId.Game, false), new("solto", null, false)], c, .5f, false, "mic", .5f, false, [], new KeyScheme().ToSaved(), "");
+        var v = new EngineView(EngineStatus.Playing, true, null, [], [new("jogo", ChannelId.Game, false), new("solto", null, false)], c, .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "");
         var t = new TableView(); t.Changed += sent.Add;
         t.Measure(new(600, 688)); t.Arrange(new(0, 0, 600, 688)); t.Show(v);
         Point At(double angle, double r) => new(300 + Math.Cos(angle * Math.PI / 180) * r, 296 + Math.Sin(angle * Math.PI / 180) * r);
@@ -35,18 +35,18 @@ static class Program
         }
         void Nothing(string name, Point from, Point to) { sent.Clear(); t.Press(from, false); t.Drag(to); t.Release(to); lines.Add($"{(sent.Count == 0 ? "ok  " : "FAIL")} {name}"); }
         double half = TableGeometry.Radius(.5f);
-        Point gameIcon = At(225 - 22, 238), loose = new(172, 642);
-        Gesture("program to chat", gameIcon, At(315, 200), x => x is { Name: "assign", Channel: ChannelId.Chat, Text: "jogo" });
+        Point gameIcon = At(210 - 30, 238), loose = new(172, 642);
+        Gesture("program to chat", gameIcon, At(330, 200), x => x is { Name: "assign", Channel: ChannelId.Chat, Text: "jogo" });
         Gesture("program off the table", gameIcon, new(300, 642), x => x is { Name: "assign", Channel: null, Text: "jogo" });
-        Gesture("loose program to media", loose, At(45, 200), x => x is { Name: "assign", Channel: ChannelId.Media, Text: "solto" });
-        Nothing("program to the microphone is ignored", gameIcon, At(135, 200));
-        Nothing("program dropped where it was", gameIcon, At(225, 200));
-        Gesture("double click mutes chat", At(315, half), At(315, half), x => x is { Name: "mute", Channel: ChannelId.Chat, Value: 1 }, true);
+        Gesture("loose program to media", loose, At(90, 200), x => x is { Name: "assign", Channel: ChannelId.Media, Text: "solto" });
+        Nothing("program dropped where it was", gameIcon, At(210, 200));
+        Gesture("double click mutes chat", At(330, half), At(330, half), x => x is { Name: "mute", Channel: ChannelId.Chat, Value: 1 }, true);
         Gesture("double click mutes the headphones", new(300, 296), new(300, 296), x => x is { Name: "mute", Channel: null, Value: 1 }, true);
-        Gesture("ball of game to the loud end", At(225, half), At(225, TableGeometry.Radius(1)), x => x is { Name: "volume", Channel: ChannelId.Game, Value: > .99f });
-        Gesture("ball of the microphone to zero", At(135, half), At(135, TableGeometry.Radius(0)), x => x is { Name: "micvolume", Value: < .01f });
+        Gesture("ball of game to the loud end", At(210, half), At(210, TableGeometry.Radius(1)), x => x is { Name: "volume", Channel: ChannelId.Game, Value: > .99f });
+        Gesture("ball of media to zero", At(90, half), At(90, TableGeometry.Radius(0)), x => x is { Name: "volume", Channel: ChannelId.Media, Value: < .01f });
+        Gesture("ball grabbed off its middle does not jump", At(90, TableGeometry.Radius(0) + 25), At(90, TableGeometry.Radius(0) + 25), x => x is { Name: "volume", Channel: ChannelId.Media, Value: < .01f });
         Gesture("centre upwards", new(300, 296), new(300, 256), x => x is { Name: "volume", Channel: null, Value: > .69f and < .71f });
-        Nothing("moving after letting go", new(590, 20), At(225, 200));
+        Nothing("moving after letting go", new(590, 20), At(210, 200));
         System.IO.File.WriteAllLines(file, lines);
     }
 
@@ -58,7 +58,7 @@ static class Program
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var keys = new KeyScheme().ToSaved();
-            EngineView Make() { float l = sound ? (float)Math.Abs(Math.Sin(clock.Elapsed.TotalSeconds * 5)) : 0; return new(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(c => new ChannelView(c, .5f, false, l, new float[5]))], 1, false, "Mic", .8f, false, [], keys, ""); }
+            EngineView Make() { float l = sound ? (float)Math.Abs(Math.Sin(clock.Elapsed.TotalSeconds * 5)) : 0; return new(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(c => new ChannelView(c, .5f, false, l, new float[5]))], 1, false, "Mic", false, [], keys, ""); }
             var frame = new System.Windows.Threading.DispatcherFrame();
             var w = new MainWindow(Make, _ => { }, front) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
             w.Show();
@@ -76,7 +76,7 @@ static class Program
     {
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
         OutputDevice d = new("a", "Headphones (Exemplo)");
-        var v = new EngineView(EngineStatus.Playing, true, d, [d], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", .82f, false, [], new KeyScheme().ToSaved(), "");
+        var v = new EngineView(EngineStatus.Playing, true, d, [d], [new("JogoExemplo", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "");
         var app = new Application();
         var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         w.OpenTab(tab);

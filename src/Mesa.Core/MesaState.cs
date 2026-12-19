@@ -7,6 +7,8 @@ public sealed class MesaState
     public Dictionary<string, string[]> PreviousRoutes { get; set; } = [];
     public string? SinkId { get; set; }
     public bool SinkWasMuted { get; set; }
+    /// <summary>Windows volume of each program before it was changed.</summary>
+    public Dictionary<string, SavedLevel> PreviousLevels { get; set; } = [];
     public string? PreferredOutputId { get; set; }
     /// <summary>A null channel means the user asked to leave that program alone.</summary>
     public Dictionary<string, ChannelId?> Choices { get; set; } = [];
@@ -18,6 +20,7 @@ public sealed class MesaState
     public Dictionary<ChannelId, SavedChannel> Channels { get; set; } = [];
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool NeedsRestore => SinkId is not null || PreviousRoutes.Count > 0;
+    public bool NeedsRestore => SinkId is not null || PreviousRoutes.Count > 0 || PreviousLevels.Count > 0;
 }
+public record SavedLevel(string DeviceId, float Volume, bool Muted);
 public record SavedChannel(float Volume, bool Muted, float[] Gains, float Noise = 0);

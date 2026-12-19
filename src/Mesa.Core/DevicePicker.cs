@@ -3,7 +3,7 @@ namespace Mesa.Core;
 public record OutputDevice(string Id, string Name);
 
 /// <param name="Sink">Muted output that programs are sent to while the mixer plays their sound.</param>
-/// <param name="Simple">True when there is no usable sink, so only volume and mute are possible.</param>
+/// <param name="Simple">True when programs play straight to the chosen output, so only volume and mute are possible. The sink is then that same output.</param>
 public record OutputPlan(OutputDevice? Headphones, OutputDevice? Sink, bool Simple);
 
 public static class DevicePicker
@@ -17,6 +17,9 @@ public static class DevicePicker
         var headphones = usable.Find(d => d.Id == preferredId) ?? usable.Find(d => d.Id == defaultId) ?? usable.FirstOrDefault();
         // Muting the Windows default would silence every program that is not routed.
         var sink = headphones is null ? null : usable.Find(d => d.Id != headphones.Id && d.Id != defaultId);
-        return new(headphones, sink, sink is null);
+        bool simple = sink is null;
+        // The only other output is the one the user wants to hear: use it directly.
+        if (simple && headphones is not null && headphones.Id != defaultId && usable.Count > 1) sink = headphones;
+        return new(headphones, sink, simple);
     }
 }

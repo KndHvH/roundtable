@@ -43,8 +43,8 @@ DeepFilterNet3 (MIT ou Apache-2.0), compilado da fonte, em `third_party/deepfilt
 - **Vigia** (processo separado): se o motor sumir, restaura rotas e mudo na hora. Depois reinicia o motor se ele morrer. Após 3 falhas em 1 minuto, devolve as rotas e para.
 - Linguagem: C#/.NET 10.
 
-### Mesa em quatro áreas
-Jogo, Conversa, Mídia e Microfone. A bola de cada área é o volume. Cada programa aberto é um ícone: arrastar para outra área muda o canal, e "Fora da mesa" deixa como o Windows quer. No centro, Geral controla o volume do próprio aparelho.
+### Mesa em três áreas
+Jogo, Conversa e Mídia. O microfone é só um botão de mudo no topo. A bola de cada área é o volume. Cada programa aberto é um ícone: arrastar para outra área muda o canal, e "Fora da mesa" deixa como o Windows quer. No centro, Geral controla o volume do próprio aparelho.
 
 ### Atalhos globais
 Uma tecla por canal: Jogo = Ctrl, Conversa = Shift, Mídia = Alt, Microfone = Ctrl + Shift. Geral não tem atalho: é o volume do Windows, já controlado pelo teclado. Três comandos para todos: F6 mudo, F7 abaixa, F8 aumenta. Tudo editável. Canais podem dividir a mesma tecla e mudam juntos; dois comandos não podem, então trocam de lugar. Alt + seta para a direita troca a saída. Microfone vale no Windows inteiro.

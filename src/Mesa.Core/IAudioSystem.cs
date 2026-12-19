@@ -1,6 +1,6 @@
 namespace Mesa.Core;
 
-public record AudioSession(uint Pid, string Process, string? Path, string DeviceId, bool Active);
+public record AudioSession(uint Pid, string Process, string? Path, string DeviceId, bool Active, float Volume = 1, bool Muted = false);
 public delegate void SamplesHandler(ReadOnlySpan<float> samples);
 
 /// <summary>The parts of Windows audio the mixer depends on.</summary>
@@ -15,6 +15,8 @@ public interface IAudioSystem
     string[] RoutesTo(string deviceId);
     bool IsMuted(string deviceId);
     void SetMuted(string deviceId, bool muted);
+    /// <summary>Volume of one program on one output, the same one the Windows mixer shows.</summary>
+    void SetLevel(uint pid, string deviceId, float volume, bool muted);
     /// <summary>Main process of the program that owns this one: its whole tree is captured. Zero when it is gone.</summary>
     uint RootOf(uint pid);
     bool IsRunning(uint pid, string process);

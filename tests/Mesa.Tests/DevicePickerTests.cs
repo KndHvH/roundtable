@@ -19,7 +19,7 @@ public class DevicePickerTests
     [Fact] public void Sink_is_neither_headphones_nor_default()
     {
         Assert.Equal(Monitor, DevicePicker.Pick([Phones, Speakers, Monitor], "p", "s").Sink);
-        Assert.Null(DevicePicker.Pick([Phones, Speakers], "p", "s").Sink);
+        Assert.Equal(new OutputPlan(Speakers, Speakers, true), DevicePicker.Pick([Phones, Speakers], "p", "s"));
     }
 
     [Fact] public void Single_output_means_simple_mode()

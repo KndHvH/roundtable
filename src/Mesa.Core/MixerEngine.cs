@@ -20,6 +20,8 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
 
     public Mixer Mixer { get; } = new();
     public bool IsOn { get; private set; }
+    /// <summary>Programs play straight to the sink, unmuted, and only their Windows volume is controlled.</summary>
+    public bool Simple { get; private set; }
     public bool NeedsRestore => state.NeedsRestore;
     public MesaState State => state;
     public void Save() => store.Save(state);
@@ -43,9 +45,9 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
             // A sink still waiting to be restored already holds the original mute value.
             if (state.SinkId != plan.Sink.Id) { state.SinkWasMuted = audio.IsMuted(plan.Sink.Id); state.SinkId = plan.Sink.Id; }
             store.Save(state);
-            audio.SetMuted(plan.Sink.Id, true);
             IsOn = true;
-            player = audio.Play(plan.Headphones.Id, Mixer, c => connected = c);
+            Simple = plan.Simple;
+            if (Simple) PlayStraight(); else PlayMixed(plan.Headphones.Id);
             log($"on, sink {plan.Sink.Name}");
             Refresh();
         }
@@ -56,7 +58,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
 
     void Stop(EngineStatus reason)
     {
-        IsOn = connected = false;
+        IsOn = connected = Simple = false;
         offReason = reason;
         foreach (var name in captured.Keys.ToList()) Release(name);
         Try(() => player?.Dispose());
@@ -77,18 +79,84 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     public void UseOutput(string deviceId)
     {
         var device = audio.Outputs().FirstOrDefault(d => d.Id == deviceId);
-        if (device is null || DevicePicker.IsCallMode(device.Name) || (IsOn && deviceId == state.SinkId)) return;
+        if (device is null || DevicePicker.IsCallMode(device.Name) || (IsOn && deviceId == headphones?.Id)) return;
         state.PreferredOutputId = deviceId;
         store.Save(state);
         headphones = device;
-        if (IsOn) { player?.Dispose(); connected = false; player = audio.Play(deviceId, Mixer, c => connected = c); }
+        if (IsOn)
+        {
+            player?.Dispose();
+            player = null;
+            connected = false;
+            Simple = deviceId == state.SinkId;
+            if (Simple) PlayStraight(); else PlayMixed(deviceId);
+        }
         Refresh();
     }
+
+    void PlayMixed(string deviceId)
+    {
+        // Silence the sink before the volumes go back up.
+        audio.SetMuted(state.SinkId!, true);
+        RestoreLevels(audio.Sessions());
+        player = audio.Play(deviceId, Mixer, c => connected = c);
+    }
+
+    void PlayStraight()
+    {
+        ApplyLevels();
+        audio.SetMuted(state.SinkId!, false);
+    }
+
+    /// <summary>In simple mode, gives each program the volume of its channel. Does nothing otherwise.</summary>
+    public void ApplyLevels() { if (IsOn && Simple) ApplyLevels(audio.Sessions()); }
+
+    void ApplyLevels(IReadOnlyList<AudioSession> sessions)
+    {
+        var wanted = new List<(AudioSession Session, float Volume, bool Muted)>();
+        bool added = false;
+        foreach (var s in sessions.Where(s => s.DeviceId == state.SinkId))
+        {
+            if (ChannelOf(s.Process, s.Path) is not { } id) continue;
+            if (!state.PreviousLevels.TryGetValue(s.Process, out var before))
+            {
+                state.PreviousLevels[s.Process] = before = new(s.DeviceId, s.Volume, s.Muted);
+                added = true;
+            }
+            var strip = Mixer[id];
+            wanted.Add((s, before.Volume * strip.Volume * strip.Volume, before.Muted || strip.Muted));
+        }
+        if (added) store.Save(state);
+        foreach (var (s, volume, muted) in wanted)
+            if (Math.Abs(s.Volume - volume) > .002f || s.Muted != muted) Try(() => audio.SetLevel(s.Pid, s.DeviceId, volume, muted));
+    }
+
+    void RestoreLevels(IReadOnlyList<AudioSession> sessions, string? only = null)
+    {
+        if (state.PreviousLevels.Count == 0) return;
+        bool any = false;
+        foreach (var program in sessions.GroupBy(s => s.Process))
+        {
+            if ((only is not null && program.Key != only) || !state.PreviousLevels.TryGetValue(program.Key, out var before)) continue;
+            var there = program.Where(s => s.DeviceId == before.DeviceId).ToList();
+            if (there.Count == 0) continue;
+            Try(() =>
+            {
+                foreach (var s in there) audio.SetLevel(s.Pid, s.DeviceId, before.Volume, before.Muted);
+                state.PreviousLevels.Remove(program.Key);
+                any = true;
+            });
+        }
+        if (any) store.Save(state);
+    }
+
+    ChannelId? ChannelOf(string name, string? path) => state.Choices.TryGetValue(name, out var chosen) ? chosen : AppClassifier.Suggest(name, path);
 
     /// <summary>Puts back whatever can be put back now. Closed programs stay pending until they are seen again.</summary>
     public bool RestorePending()
     {
         if (!state.NeedsRestore) return true;
+        Try(() => RestoreLevels(audio.Sessions()));
         if (state.SinkId is { } sink)
             Try(() =>
             {
@@ -112,10 +180,12 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         if (IsOn && outputs.All(d => d.Id != state.SinkId)) { Stop(EngineStatus.SinkLost); return; }
         if (!IsOn && state.NeedsRestore) RestorePending();
         var programs = new List<ProgramInfo>();
-        var sessions = audio.Sessions().GroupBy(s => s.Process).ToDictionary(g => g.Key, g => g.ToList());
+        var all = audio.Sessions();
+        if (IsOn && Simple) ApplyLevels(all); else if (IsOn) RestoreLevels(all);
+        var sessions = all.GroupBy(s => s.Process).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var (name, list) in sessions.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var channel = state.Choices.TryGetValue(name, out var chosen) ? chosen : AppClassifier.Suggest(name, list[0].Path);
+            var channel = ChannelOf(name, list[0].Path);
             bool direct = false;
             if (IsOn)
                 try { direct = Follow(name, list, channel); }
@@ -124,7 +194,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         }
         foreach (var (name, c) in captured.ToList())
             if (!sessions.ContainsKey(name) && !audio.IsRunning(c.Root, name)) Release(name);
-        var status = !IsOn ? offReason : connected ? EngineStatus.Playing : EngineStatus.WaitingForHeadphones;
+        var status = !IsOn ? offReason : Simple || connected ? EngineStatus.Playing : EngineStatus.WaitingForHeadphones;
         Snapshot = new(status, headphones, outputs.Where(d => !DevicePicker.IsCallMode(d.Name)).ToList(), programs);
     }
 
@@ -133,6 +203,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         if (channel is null)
         {
             Release(name);
+            RestoreLevels(sessions, name);
             if (state.PreviousRoutes.ContainsKey(name)) { RestoreRoutes(name, sessions.Select(s => s.Pid)); store.Save(state); }
             return false;
         }
@@ -154,7 +225,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         foreach (var pid in sessions.Select(s => s.Pid).Distinct())
             if (!c.Routed.Contains(pid) && audio.SetRoutes(pid, audio.RoutesTo(state.SinkId!))) { c.Routed.Add(pid); log($"{name} {pid} to {channel}"); }
         bool direct = sessions.Any(s => s.Active && s.DeviceId != state.SinkId);
-        c.Source.Live = !direct;
+        c.Source.Live = !direct && !Simple;
         return direct;
     }
 

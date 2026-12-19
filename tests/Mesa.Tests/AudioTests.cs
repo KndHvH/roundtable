@@ -95,6 +95,18 @@ public class AudioTests
         m[ChannelId.Media].Muted = true; Assert.Equal(0, m.Levels()["firefox"]);
     }
 
+    [Fact] public void Program_and_channel_levels_move_in_the_same_block()
+    {
+        var m = new Mixer(); var s = m.AddSource(ChannelId.Media, "firefox"); var o = new float[960]; s.Live = true;
+        // 50 ms wait in the buffer, then the sound starts and later stops.
+        s.Write(new float[4800]);
+        for (int i = 0; i < 40; i++)
+        {
+            s.Write(i < 10 ? Tone(1000, .5f, 480) : new float[960]); m.Read(o);
+            Assert.Equal(m[ChannelId.Media].Level, m.Levels()["firefox"], .02f);
+        }
+    }
+
     [Fact] public void Level_of_a_quiet_program_falls_to_nothing()
     {
         var m = new Mixer(); var s = m.AddSource(ChannelId.Media, "firefox"); var o = new float[960];

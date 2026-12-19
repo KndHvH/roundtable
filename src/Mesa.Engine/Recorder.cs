@@ -67,9 +67,22 @@ sealed class Recorder(string statePath, Action<string> log) : IChannelTap, IDisp
         if (video is not null) (mic ??= new(WriteMic, log)).Follow();
     }
 
+    volatile Mesa.Core.Audio.NoiseStage? micNoise;
+    /// <summary>Cleans the microphone before it goes into clips. Null leaves it as it is.</summary>
+    public Mesa.Core.Audio.NoiseStage? MicNoise { get => micNoise; set => micNoise = value; }
+    float[] clean = [];
     void WriteMic(ReadOnlySpan<float> samples)
     {
-        if (tracks is { } t) t[Mic].Write(this, (long)(Now * ReplayTrack.Rate), samples);
+        if (tracks is not { } t) return;
+        if (micNoise is { } noise)
+        {
+            if (clean.Length < samples.Length) clean = new float[samples.Length];
+            var copy = clean.AsSpan(0, samples.Length);
+            samples.CopyTo(copy);
+            noise.Process(copy);
+            samples = copy;
+        }
+        t[Mic].Write(this, (long)(Now * ReplayTrack.Rate), samples);
     }
 
     void Start(uint pid, string name)

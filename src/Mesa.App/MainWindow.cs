@@ -16,8 +16,11 @@ sealed class MainWindow : Window
     readonly TableView table = new();
     readonly EqView eq = new();
     readonly TextBlock status = Look.Label("", 16, Look.Soft), title = Look.Label("", 34, null, true), keyNote = Look.Label("", 15, Look.Channel[2]), example = Look.Label("", 16, Look.Soft), noiseNote = Look.Label("", 14, Look.Soft);
-    readonly Button power, output, mute, micButton, noiseToggle, autostart;
+    readonly Button power, output, mute, micButton, noiseToggle, micNoiseToggle, autostart;
     readonly Bar noise = new Bar(Look.Text, Look.Felt2, "Noise filter strength") { MinWidth = 160, Margin = new(12, 0, 0, 0) }.Setup();
+    readonly Bar micNoise = new Bar(Look.Text, Look.Felt2, "Microphone noise filter strength") { MinWidth = 160, Margin = new(12, 0, 0, 0) }.Setup();
+    readonly TextBlock micNoiseNote = Look.Label("", 14, Look.Soft);
+    float lastMicNoise = .8f;
     readonly float[] lastNoise = [.8f, .8f, .8f];
     readonly StackPanel programs = new(), effects = new(), order = new() { Margin = new(0, 8, 0, 0) }, micOrder = new() { Margin = new(0, 8, 0, 0) };
     readonly TextBlock updateTitle = Look.Label("", 24, null, true), updateNote = Look.Label("", 15, Look.Soft);
@@ -50,6 +53,8 @@ sealed class MainWindow : Window
         autostart = Look.Button("", () => { if (view is { } v) send(new("autostart", null, v.Autostart ? 0 : 1)); });
         noiseToggle = Look.Button("", () => { if (view is { } v && table.Selected is var i) send(new("noise", (ChannelId)i, v.Channels[i].Noise > 0 ? 0 : lastNoise[i])); });
         noise.Changed += x => { if (table.Selected is var i) { lastNoise[i] = Math.Max(.05f, (float)x); send(new("noise", (ChannelId)i, lastNoise[i])); } };
+        micNoiseToggle = Look.Button("", () => { if (view is { } v) send(new("micnoise", null, v.MicNoise > 0 ? 0 : lastMicNoise)); });
+        micNoise.Changed += x => { lastMicNoise = Math.Max(.05f, (float)x); send(new("micnoise", null, lastMicNoise)); };
         eq.Changed += g => { send(new("eq", (ChannelId)table.Selected, 0, null, g)); };
         table.Changed += send;
         table.SelectionChanged += () => { picked = true; OpenTab(0); Tick(); };
@@ -64,13 +69,13 @@ sealed class MainWindow : Window
         power.Margin = output.Margin = new(12, 0, 0, 0); status.Margin = new(28, 0, 20, 0);
         foreach (var u in new UIElement[] { brand, power, output, micButton, clipsButton, status }) top.Children.Add(u);
 
-        var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 12) };
+        var tabRow = new WrapPanel { Margin = new(0, 0, 0, 12) };
         var pages = new Grid { MinHeight = 480 };
-        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Settings", SettingsPage()), ("Update", UpdatePage()) })
+        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Input", InputPage()), ("Output", OutputPage()), ("Settings", SettingsPage()), ("Update", UpdatePage()) })
         {
             int index = tabs.Count;
             var b = Look.Button(name, () => OpenTab(index), Brushes.Transparent);
-            b.Margin = new(0, 0, 8, 0); b.FontSize = 18;
+            b.Margin = new(0, 0, 4, 0); b.FontSize = 17; b.Padding = new(11, 8, 11, 8);
             tabs.Add((b, page)); tabRow.Children.Add(b); pages.Children.Add(page);
         }
         updateTab = tabs[^1].Tab; updateTab.Visibility = Visibility.Collapsed; ShowUpdate();
@@ -192,19 +197,33 @@ sealed class MainWindow : Window
         updateNote.Text = exporting && !Updater.Busy ? "Wait for the clip that is being exported." : Updater.Note;
     }
 
-    StackPanel SettingsPage()
+    StackPanel InputPage()
+    {
+        var p = new StackPanel();
+        p.Children.Add(Look.Label("Microphone priority", 24, null, true));
+        p.Children.Add(Look.Label("Windows uses the first one that is connected. Programs set to the default microphone follow it.", 15, Look.Soft)); p.Children.Add(micOrder);
+        var t = Look.Label("Noise", 24, null, true); t.Margin = new(0, 26, 0, 6); p.Children.Add(t);
+        var clean = new DockPanel(); clean.Children.Add(micNoiseToggle); clean.Children.Add(micNoise); p.Children.Add(clean);
+        micNoiseNote.Margin = new(0, 6, 0, 0); p.Children.Add(micNoiseNote);
+        return p;
+    }
+
+    StackPanel OutputPage()
     {
         var p = new StackPanel();
         p.Children.Add(Look.Label("Sound output priority", 24, null, true));
-        var note = Look.Label("If the first one drops, sound moves to the next. When it returns, so does the sound.", 15, Look.Soft); note.TextWrapping = TextWrapping.Wrap;
-        p.Children.Add(note); p.Children.Add(order);
-        var micTitle = Look.Label("Microphone priority", 24, null, true); micTitle.Margin = new(0, 24, 0, 0); p.Children.Add(micTitle);
-        p.Children.Add(Look.Label("Windows uses the first one that is connected. Programs set to the default microphone follow it.", 15, Look.Soft)); p.Children.Add(micOrder);
-        var row = new DockPanel { Margin = new(0, 26, 0, 0) };
+        p.Children.Add(Look.Label("If the first one drops, sound moves to the next. When it returns, so does the sound.", 15, Look.Soft)); p.Children.Add(order);
+        var cable = Look.Label("Programs are separated with VB-CABLE, from www.vb-cable.com. VB-CABLE is a donationware, all participations are welcome.", 14, Look.Soft); cable.Margin = new(0, 26, 0, 0); p.Children.Add(cable);
+        return p;
+    }
+
+    StackPanel SettingsPage()
+    {
+        var p = new StackPanel();
+        var row = new DockPanel();
         DockPanel.SetDock(autostart, Dock.Right); row.Children.Add(autostart); row.Children.Add(Look.Label("Start with Windows", 17, null, true));
         p.Children.Add(row);
         p.Children.Add(Look.Label("Starts without a window, just the icon near the clock.", 14, Look.Soft));
-        var cable = Look.Label("Programs are separated with VB-CABLE, from www.vb-cable.com. VB-CABLE is a donationware, all participations are welcome.", 14, Look.Soft); cable.TextWrapping = TextWrapping.Wrap; cable.Margin = new(0, 22, 0, 0);
         p.Children.Add(Look.Label("Theme", 17, null, true)); ((FrameworkElement)p.Children[^1]).Margin = new(0, 22, 0, 8);
         foreach (var t in Themes.All)
         {
@@ -216,7 +235,7 @@ sealed class MainWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(b, $"Theme {t.Name}" + (on ? ", in use" : ""));
             themes.Children.Add(b);
         }
-        p.Children.Add(themes); p.Children.Add(cable);
+        p.Children.Add(themes);
         return p;
     }
 
@@ -227,7 +246,7 @@ sealed class MainWindow : Window
         Themes.Save(t); Look.Use(t); send(new("theme"));
         var at = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
         var w = new MainWindow(read, send, forceFront) { WindowStartupLocation = WindowStartupLocation.Manual, Left = at.Left, Top = at.Top, Width = at.Width, Height = at.Height, ShowInTaskbar = ShowInTaskbar, ShowActivated = ShowActivated };
-        w.OpenTab(2); w.table.Choose(table.Selected);
+        w.OpenTab(4); w.table.Choose(table.Selected);
         w.Show();
         w.WindowState = WindowState;
         Close();
@@ -333,6 +352,11 @@ sealed class MainWindow : Window
         ShowKeys();
         themes.IsEnabled = !clips.Exporting; // a new window would cancel it
         ShowOrder(v);
+        if (v.MicNoise > 0) lastMicNoise = v.MicNoise;
+        if (!micNoise.Dragging) micNoise.Value = lastMicNoise;
+        micNoise.Opacity = v.MicNoise > 0 ? 1 : .45;
+        micNoiseToggle.Content = v.MicNoise > 0 ? "Removing noise" : "Remove noise"; micNoiseToggle.Background = v.MicNoise > 0 ? Look.Text : Look.Felt; micNoiseToggle.Foreground = v.MicNoise > 0 ? Look.Room : Look.Text;
+        micNoiseNote.Text = v.MicNoiseFailed ? "The filter did not open. Reinstall Roundtable." : "Cleans your voice in clips. Discord and games still get the microphone as it is, so use their own noise filter there.";
         clips.Show(v, Pretty(v.Keys.GetValueOrDefault("Clip", "")));
         int s = table.Selected;
         bool muted = v.Channels[s].Muted;

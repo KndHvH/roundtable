@@ -13,24 +13,22 @@ public sealed class MixerSource(ChannelId channel, Mixer? owner = null, string n
 
     /// <summary>False while the program still plays straight to the headphones, so it is never heard twice.</summary>
     public bool Live { get => live; set { if (value && !live) buffer.Clear(); live = value; } }
-    volatile float peak, level;
+    volatile float level;
     /// <summary>How loud the program is before the volume of its channel.</summary>
     public float Level => level;
-    /// <summary>Moves the meter by one played block.</summary>
-    internal void Measure() { level = Math.Max(peak, level < .0001f ? 0 : level * .85f); peak = 0; }
     public void Write(ReadOnlySpan<float> samples)
     {
-        if (live)
-        {
-            buffer.Write(samples);
-            float top = peak;
-            foreach (float v in samples) top = Math.Max(top, Math.Abs(v));
-            peak = top;
-        }
-        else peak = 0;
+        if (live) buffer.Write(samples);
         owner?.Tap?.Write(Channel, this, samples);
     }
-    internal bool AddTo(Span<float> output) => live && buffer.AddTo(output) > 0;
+    /// <summary>Measures what is played now, not what just arrived, so the meter moves together with that of the channel.</summary>
+    internal bool AddTo(Span<float> output)
+    {
+        float peak = 0;
+        bool any = live && buffer.AddTo(output, out peak) > 0;
+        level = Math.Max(peak, level < .0001f ? 0 : level * .85f);
+        return any;
+    }
 }
 
 public sealed class Mixer
@@ -43,6 +41,7 @@ public sealed class Mixer
     volatile IChannelTap? tap;
     public IChannelTap? Tap { get => tap; set => tap = value; }
     float gain = 1;
+    readonly Limiter limiter = new();
     float[] scratch = [];
 
     public ChannelStrip this[ChannelId id] => strips[(int)id];
@@ -72,7 +71,6 @@ public sealed class Mixer
         if (scratch.Length < output.Length) scratch = new float[output.Length];
         var block = scratch.AsSpan(0, output.Length);
         var current = sources;
-        foreach (var s in current) s.Measure();
         for (int c = 0; c < strips.Length; c++)
         {
             block.Clear();
@@ -84,7 +82,8 @@ public sealed class Mixer
         for (int i = 0; i < output.Length; i++)
         {
             if ((i & 1) == 0) gain += (target - gain) * .002f;
-            output[i] = Math.Clamp(output[i] * gain, -1, 1);
+            output[i] *= gain;
         }
+        limiter.Process(output);
     }
 }

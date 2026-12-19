@@ -17,7 +17,6 @@ sealed class TableView : FrameworkElement
     static readonly Geometry[] Wedges = [.. Angles.Select(Wedge)];
     readonly float[] shown = new float[3], target = new float[3], levels = new float[3];
     readonly Dictionary<string, float> programLevels = [];
-    static readonly Geometry Everywhere = new RectangleGeometry(new(-W, -H, 3 * W, 3 * H));
     const double Swing = 24, ChipSwing = 18; // how far a ring grows
     readonly List<(ProgramInfo Program, Point At)> chips = [];
     EngineView? view;
@@ -118,14 +117,8 @@ sealed class TableView : FrameworkElement
             d.PushTransform(new MatrixTransform(table.Fit));
             for (int i = 0; i < 3; i++) if (table.levels[i] > .01) { double r = Ball + 1 + table.levels[i] * Swing; d.DrawEllipse(null, Pens[i], table.At(i), r, r); }
             foreach (var (program, at) in table.chips)
-                if (program.Channel is { } c && !ReferenceEquals(program, table.carried) && table.programLevels.GetValueOrDefault(program.Name) is > .01f and var level) 
-                {
-                    // The ring passes behind the name, so it stays readable.
-                    double r = Chip + 1 + level * ChipSwing, name = Math.Min(program.Name.Length, 9) * 7 + 4;
-                    d.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, Everywhere, new RectangleGeometry(new(at.X - name / 2, at.Y + Chip + 2, name, 14))));
-                    d.DrawEllipse(null, Pens[(int)c], at, r, r);
-                    d.Pop();
-                }
+                if (program.Channel is { } c && !ReferenceEquals(program, table.carried) && table.programLevels.GetValueOrDefault(program.Name) is > .01f and var level)
+                { double r = Chip + 1 + level * ChipSwing; d.DrawEllipse(null, Pens[(int)c], at, r, r); }
             d.Pop();
         }
     }

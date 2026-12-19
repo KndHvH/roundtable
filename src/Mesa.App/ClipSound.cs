@@ -19,6 +19,8 @@ sealed class ClipSound : IWaveProvider, IDisposable
     WasapiOut? output;
     long frame;
     public bool[] Heard { get; }
+    /// <summary>How loud each channel is along the clip. Empty for a silent one.</summary>
+    public float[][] Levels { get; }
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
 
     /// <summary>Unpacks the sound first, so call it away from the window's thread.</summary>
@@ -35,6 +37,8 @@ sealed class ClipSound : IWaveProvider, IDisposable
             if (p.ExitCode != 0) { Directory.Delete(folder, true); throw new IOException(errors); }
         }
         tracks = [.. files.Select(f => new FileStream(f, FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.DeleteOnClose))];
+        Levels = ClipLevels.Of(tracks, 1200);
+        foreach (var t in tracks) t.Position = 0;
     }
 
     public double Position

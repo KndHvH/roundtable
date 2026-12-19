@@ -61,12 +61,14 @@ sealed class ClipsView : Grid, IDisposable
         var controls = new StackPanel();
         var first = new DockPanel { Margin = new(0, 10, 0, 0) };
         var mutes = new WrapPanel();
-        for (int i = 0; i < 4; i++) { int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); ShowSizes(); } }); channels[i].Margin = new(0, 0, 8, 6); mutes.Children.Add(channels[i]); }
+        var names = new StackPanel { Margin = new(0, TimeLine.Top, 0, TimeLine.Top), VerticalAlignment = VerticalAlignment.Center };
+        for (int i = 0; i < 4; i++) { int c = i; channels[i] = Look.Button("", () => { if (sound is { } s) { s.Heard[c] = !s.Heard[c]; ShowChannels(); ShowSizes(); } }); channels[i].Padding = new(8, 0, 8, 0); channels[i].Height = TimeLine.Lane - 2; channels[i].Margin = new(0, 1, 0, 1); channels[i].FontSize = 14; channels[i].HorizontalContentAlignment = HorizontalAlignment.Left; names.Children.Add(channels[i]); }
         picture = Look.Button("", () => { withVideo = !withVideo; ShowPicture(); }); picture.Margin = new(0, 0, 0, 6); mutes.Children.Add(picture);
-        foreach (var b in channels.Append(picture)) b.Padding = new(11, 8, 11, 8);
+        picture.Padding = new(11, 8, 11, 8);
         play.VerticalAlignment = time.VerticalAlignment = VerticalAlignment.Top; time.Margin = new(14, 10, 14, 0);
         first.Children.Add(play); first.Children.Add(time); first.Children.Add(mutes);
-        controls.Children.Add(line); controls.Children.Add(first);
+        var strip = new DockPanel(); names.Width = 104; DockPanel.SetDock(names, Dock.Left); strip.Children.Add(names); strip.Children.Add(line);
+        controls.Children.Add(strip); controls.Children.Add(first);
         var second = new DockPanel { Margin = new(0, 8, 0, 6) };
         var buttons = new WrapPanel();
         var word = Look.Label("Export", 18, null, true); word.Margin = new(0, 0, 14, 0); word.VerticalAlignment = VerticalAlignment.Center; buttons.Children.Add(word);
@@ -209,7 +211,7 @@ sealed class ClipsView : Grid, IDisposable
         open = file; surely = false; withVideo = true; ShowPicture(); delete.Content = "Delete"; note.Text = ""; showFile.Visibility = Visibility.Collapsed;
         editor.Visibility = Visibility.Visible; Fill();
         video.Source = new(file); video.Play(); video.Pause(); // shows the first picture
-        play.IsEnabled = false;
+        play.IsEnabled = false; ShowChannels();
         try
         {
             var s = await Task.Run(() => new ClipSound(file));
@@ -252,14 +254,19 @@ sealed class ClipsView : Grid, IDisposable
     void ShowTime() => time.Text = $"{Clock(line.At)}   cut of {Clock(line.To - line.From)}";
     void ShowChannels()
     {
+        var lanes = new List<(Brush, float[], bool)>();
         for (int i = 0; i < 4; i++)
         {
-            channels[i].Visibility = i < (sound?.Heard.Length ?? 4) ? Visibility.Visible : Visibility.Collapsed;
-            if (i >= (sound?.Heard.Length ?? 4)) continue;
+            // A channel without any sound in this clip takes no room.
+            bool there = sound is { } s && i < s.Levels.Length && s.Levels[i].Length > 0, on = sound is { } x && i < x.Heard.Length && x.Heard[i];
+            channels[i].Visibility = there ? Visibility.Visible : Visibility.Collapsed;
+            if (!there) continue;
+            lanes.Add((Look.Area[i], sound!.Levels[i], on));
             string name = i == 3 ? "Mic" : Look.Names[i];
-            bool on = sound?.Heard[i] != false;
             channels[i].Content = on ? name : name + " muted"; channels[i].Background = on ? Look.Area[i] : Look.Felt; channels[i].Foreground = on ? Look.Room : Look.Soft;
+            channels[i].ToolTip = on ? $"Mute {name}" : $"Unmute {name}";
         }
+        line.Show(lanes);
     }
     void ShowPicture()
     {

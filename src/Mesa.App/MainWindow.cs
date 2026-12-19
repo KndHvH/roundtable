@@ -235,7 +235,7 @@ sealed class MainWindow : Window
         if (view is not { } v) { status.Text = "Abrindo o motor de som…"; return; }
         status.Text = v.Status switch
         {
-            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reabra os programas com anel amarelo." : v.Simple ? "Nesta saída, só volume e mudo." : "Tudo no lugar.",
+            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reabra os programas com anel amarelo." : v.Simple ? "Nesta saída, só volume e mudo." : "",
             EngineStatus.WaitingForHeadphones => "Fone desconectado. O som volta sozinho quando ele ligar.",
             EngineStatus.NoHeadphones => "Nenhuma saída de som. Conecte um fone ou uma caixa.",
             EngineStatus.NeedsSecondOutput => "Falta uma segunda saída ativa, como o som do monitor. Ative em Configurações do Windows, Som.",

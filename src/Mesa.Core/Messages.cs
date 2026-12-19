@@ -12,7 +12,7 @@ public record ClipView(bool On, bool Recording, int Saved, bool Saving = false);
 public record MicList(IReadOnlyList<OutputDevice> Order, string[] Connected, string? Current);
 /// <param name="Levels">How loud each captured program is, by name.</param>
 public record EngineView(EngineStatus Status, bool On, OutputDevice? Headphones, IReadOnlyList<OutputDevice> Outputs, IReadOnlyList<ProgramInfo> Programs,
-    ChannelView[] Channels, float Master, bool MasterMuted, string? Mic, bool MicMuted, string[] BusyKeys, Dictionary<string, string> Keys, string KeyNote, bool Simple = false, IReadOnlyList<OutputDevice>? Order = null, bool Autostart = false, ClipView? Clips = null, Dictionary<string, float>? Levels = null, MicList? Mics = null);
+    ChannelView[] Channels, float Master, bool MasterMuted, string? Mic, bool MicMuted, string[] BusyKeys, Dictionary<string, string> Keys, string KeyNote, IReadOnlyList<OutputDevice>? Order = null, bool Autostart = false, ClipView? Clips = null, Dictionary<string, float>? Levels = null, MicList? Mics = null);
 
 public static class Wire
 {

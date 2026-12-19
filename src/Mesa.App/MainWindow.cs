@@ -43,7 +43,7 @@ sealed class MainWindow : Window
     {
         this.read = read; this.send = send; this.forceFront = forceFront;
         Title = "Roundtable"; Width = 1180; Height = 780; MinWidth = 900; MinHeight = 640; Background = Look.Room; Foreground = Look.Text; FontFamily = Look.Font; FontSize = 16;
-        power = Look.Button("Turn on", () => send(new(view?.On == true ? "stop" : "start")), Look.Text, Look.Room);
+        power = Look.Button("Turn on", () => { if (view?.Status == EngineStatus.NeedsCable) InstallCable(); else send(new(view?.On == true ? "stop" : "start")); }, Look.Text, Look.Room);
         output = Look.Button("", () => { if (view is { } v) Picker.Open(output!, v.Outputs.Select(d => (d.Name, d.Id == v.Headphones?.Id, (Action)(() => send(new("output", null, 0, d.Id)))))); });
         mute = Look.Button("", () => { if (view is { } v) send(new("mute", (ChannelId)table.Selected, v.Channels[table.Selected].Muted ? 0 : 1)); });
         micButton = Look.Button("", () => { if (view is { } v) send(new("micmute", null, v.MicMuted ? 0 : 1)); });
@@ -204,6 +204,7 @@ sealed class MainWindow : Window
         DockPanel.SetDock(autostart, Dock.Right); row.Children.Add(autostart); row.Children.Add(Look.Label("Start with Windows", 17, null, true));
         p.Children.Add(row);
         p.Children.Add(Look.Label("Starts without a window, just the icon near the clock.", 14, Look.Soft));
+        var cable = Look.Label("Programs are separated with VB-CABLE, from www.vb-cable.com. VB-CABLE is a donationware, all participations are welcome.", 14, Look.Soft); cable.TextWrapping = TextWrapping.Wrap; cable.Margin = new(0, 22, 0, 0);
         p.Children.Add(Look.Label("Theme", 17, null, true)); ((FrameworkElement)p.Children[^1]).Margin = new(0, 22, 0, 8);
         foreach (var t in Themes.All)
         {
@@ -215,7 +216,7 @@ sealed class MainWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(b, $"Theme {t.Name}" + (on ? ", in use" : ""));
             themes.Children.Add(b);
         }
-        p.Children.Add(themes);
+        p.Children.Add(themes); p.Children.Add(cable);
         return p;
     }
 
@@ -259,6 +260,32 @@ sealed class MainWindow : Window
         }
     }
 
+    string cableNote = "Roundtable needs its sound cable, a small driver that separates the programs.";
+    bool cableBusy;
+    /// <summary>Normally the installer did this. Windows asks for permission.</summary>
+    async void InstallCable()
+    {
+        if (cableBusy) return;
+        cableBusy = picked = true; cableNote = "Installing the sound cable…";
+        int code = Mesa.Engine.Cable.Failed;
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(Environment.ProcessPath!, "--cable");
+            await p.WaitForExitAsync();
+            code = p.ExitCode;
+        }
+        catch (System.ComponentModel.Win32Exception) { }
+        cableBusy = false; picked = true;
+        cableNote = code switch
+        {
+            Mesa.Engine.Cable.Ready => "Sound cable installed. Turning on…",
+            Mesa.Engine.Cable.NeedsRestart => "Restart Windows to finish installing the sound cable.",
+            Mesa.Engine.Cable.Refused => "The sound cable needs your permission to be installed.",
+            _ => "The sound cable was not installed. Try again, or get it at vb-cable.com."
+        };
+        if (code == Mesa.Engine.Cable.Ready) send(new("start"));
+    }
+
     static string Pretty(string key) => key.Replace("+", " + ").Replace("Right", "→").Replace("Left", "←");
     void StartRecording(string id) { StopRecording(); recording = id; keyButtons[id].Content = "Press a key"; send(new("pausekeys", null, 1)); }
     void StopRecording() { if (recording is null) return; recording = null; send(new("pausekeys", null, 0)); ShowKeys(); }
@@ -294,15 +321,14 @@ sealed class MainWindow : Window
         if (view is not { } v) { status.Text = "Starting the sound engine…"; return; }
         status.Text = v.Status switch
         {
-            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reopen the programs with a ring that stays still." : v.Simple ? "Only volume and mute work on this output." : "",
+            EngineStatus.Playing => v.Programs.Any(p => p.NeedsReopen && p.Channel is not null) ? "Reopen the programs with a ring that stays still." : "",
             EngineStatus.WaitingForHeadphones => "Headphones disconnected. Sound returns when they connect.",
             EngineStatus.NoHeadphones => "No sound output. Connect headphones or speakers.",
-            EngineStatus.NeedsSecondOutput => "A second active output is needed, such as the monitor's sound. Enable it in Windows Settings, Sound.",
-            EngineStatus.SinkLost => "The monitor turned off, so Roundtable stopped and gave the sound back. It returns with the monitor.",
+            EngineStatus.NeedsCable => cableNote,
             EngineStatus.Failed => "Could not turn on, and everything was put back. Try again.",
             _ => "Off. Your sound is as Windows left it."
         };
-        power.Content = v.On ? "Turn off" : "Turn on";
+        power.Content = v.Status == EngineStatus.NeedsCable ? "Install sound cable" : v.On ? "Turn off" : "Turn on"; power.IsEnabled = !cableBusy;
         output.Content = v.Headphones is { } h ? "Sound on " + h.Name : "Choose output";
         ShowKeys();
         themes.IsEnabled = !clips.Exporting; // a new window would cancel it
@@ -315,7 +341,6 @@ sealed class MainWindow : Window
         micButton.Background = v.MicMuted || v.Mic is null ? Look.Felt : Look.Pink; micButton.Foreground = v.MicMuted || v.Mic is null ? Look.Text : Look.Room;
         title.Text = $"{Look.Names[s]} {(muted ? "muted" : $"{v.Channels[s].Volume * 100:F0}")}"; title.Foreground = Look.Channel[s];
         mute.Content = muted ? "Unmute" : "Mute";
-        effects.IsEnabled = !v.Simple; effects.Opacity = v.Simple ? .4 : 1;
         ShowPrograms(v, s);
         var ch = v.Channels[s];
         eq.Show(ch.Gains, Look.Channel[s]);
@@ -323,7 +348,7 @@ sealed class MainWindow : Window
         if (!noise.Dragging) noise.Value = lastNoise[s];
         noise.Opacity = ch.Noise > 0 ? 1 : .45;
         noiseToggle.Content = ch.Noise > 0 ? "Removing noise" : "Remove noise"; noiseToggle.Background = ch.Noise > 0 ? Look.Text : Look.Felt; noiseToggle.Foreground = ch.Noise > 0 ? Look.Room : Look.Text;
-        noiseNote.Text = v.Simple ? "Noise filter and equalizer do not work on this output." : ch.NoiseFailed ? "The filter did not open. Reinstall Roundtable." : s == (int)ChannelId.Chat ? "Cleans up the noise of people talking to you." : "Keeps only voices: music and effects go away too.";
+        noiseNote.Text = ch.NoiseFailed ? "The filter did not open. Reinstall Roundtable." : s == (int)ChannelId.Chat ? "Cleans up the noise of people talking to you." : "Keeps only voices: music and effects go away too.";
         var pk = s + string.Join(",", ch.Gains);
         if (pk == presetsKey) return;
         presetsKey = pk; presets.Children.Clear();

@@ -10,6 +10,7 @@ public class MicPriorityTests
     string Order => string.Concat(state.MicOrder.Select(d => d.Id));
 
     [Fact] public void Starts_with_the_one_in_use_and_call_mode_last() { New().Follow([Buds, Cam, Desk], "d"); Assert.Equal("dcb", Order); Assert.Equal(1, saves); }
+    [Fact] public void The_cable_is_taken_out_of_the_order() { state.MicOrder = [new("x", "CABLE Output (VB-Audio Virtual Cable)"), Desk]; New().Follow([Desk], "d"); Assert.Equal("d", Order); }
     [Fact] public void Leaves_Windows_alone_until_ordered() { var m = New(); m.Follow([Cam, Desk], "c"); Assert.Null(m.Follow([Cam, Desk], "d")); Assert.False(state.MicOrdered); }
     [Fact] public void Raising_switches_to_it()
     {

@@ -45,6 +45,9 @@ pt.SignIn=Abrir junto com o Windows
 en.StillOpen=Roundtable did not close. Quit it with the icon near the clock and try again.
 pt.StillOpen=O Roundtable não fechou. Feche pelo ícone perto do relógio e tente de novo.
 
+en.Cable=Installing the sound cable: VB-CABLE, donationware by VB-Audio (www.vb-cable.com)
+pt.Cable=Instalando o cabo de som: VB-CABLE, donationware da VB-Audio (www.vb-cable.com)
+
 [Tasks]
 ; Asked once. Later the setting inside the app decides, and an update leaves it alone.
 Name: "signin"; Description: "{cm:SignIn}"; Check: FirstTime
@@ -53,6 +56,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "..\third_party\ffmpeg\README.md"; DestDir: "{app}\licenses"; DestName: "ffmpeg.md"; Flags: ignoreversion
+Source: "..\third_party\vbcable\README.md"; DestDir: "{app}\licenses"; DestName: "vbcable.md"; Flags: ignoreversion
 Source: "..\third_party\deepfilternet\LICENSE*"; DestDir: "{app}\licenses\deepfilternet"; Flags: ignoreversion
 
 [Icons]
@@ -68,6 +72,8 @@ Root: HKA; Subkey: "{#RunKey}"; ValueType: none; ValueName: "{#Name}"; Flags: un
 Root: HKCU; Subkey: "{#RunKey}"; ValueType: none; ValueName: "Mesa"; Flags: deletevalue; Check: OldEntry
 
 [Run]
+; Does nothing when the cable is already there. Uninstalling leaves it, because other programs may use it.
+Filename: "{app}\{#Program}"; Parameters: "--cable"; StatusMsg: "{cm:Cable}"; Flags: waituntilterminated
 Filename: "{app}\{#Program}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\{#Program}"; Flags: nowait runasoriginaluser; Check: Relaunch
 

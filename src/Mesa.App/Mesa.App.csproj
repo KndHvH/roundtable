@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="..\..\third_party\ffmpeg\ffmpeg.exe" Link="ffmpeg.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\third_party\ffmpeg\ffmpeg.exe')" />
+    <None Include="..\..\third_party\vbcable\pack\**" Link="cable\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\Mesa.Core\Mesa.Core.csproj" />
     <ProjectReference Include="..\Mesa.Engine\Mesa.Engine.csproj" />
   </ItemGroup>

@@ -5,14 +5,13 @@ public sealed class MesaState
 {
     /// <summary>Program name to its previous output for each Windows role. Empty text means the Windows default.</summary>
     public Dictionary<string, string[]> PreviousRoutes { get; set; } = [];
+    /// <summary>An output that a version before the cable muted and has to be given back.</summary>
     public string? SinkId { get; set; }
     public bool SinkWasMuted { get; set; }
-    /// <summary>Windows volume of each program before it was changed.</summary>
+    /// <summary>Windows volume of each program, from versions that changed it.</summary>
     public Dictionary<string, SavedLevel> PreviousLevels { get; set; } = [];
     /// <summary>Every output seen so far, most wanted first.</summary>
     public List<OutputDevice> OutputOrder { get; set; } = [];
-    /// <summary>The output that last carried muted programs.</summary>
-    public string? LastSinkId { get; set; }
     /// <summary>Only read from older files, to start the order.</summary>
     public string? PreferredOutputId { get; set; }
     /// <summary>Every microphone seen so far, most wanted first.</summary>

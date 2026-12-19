@@ -31,7 +31,7 @@ Nome, layout, cores, ícones, textos e presets próprios. Uma mesa redonda com o
 
 ## Abordagens
 1. **Captura por programa, sem driver (escolhida).** Os programas vão para uma saída muda; o Mesa captura cada um, processa e toca no fone. Grátis e sem driver. Custo: atraso extra, e é preciso uma segunda saída ativa.
-2. **Cabo virtual (VB-CABLE).** Resolve também o microfone no Discord. Custo: driver de terceiros, e os pacotes extras podem ser pagos. Recusada pelo usuário.
+2. **Cabo virtual (VB-CABLE).** Resolve também o microfone no Discord. Custo: driver de terceiros, e os pacotes extras podem ser pagos. Recusada pelo usuário. Adotada em 2026-12-19, instalada junto com o app, porque muita gente tem uma saída de som só.
 3. **Só volume por programa.** O mais simples e sem atraso, mas sem EQ nem efeitos.
 
 ## Filtro de ruído

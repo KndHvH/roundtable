@@ -3,31 +3,14 @@ namespace Mesa.Tests;
 
 public class DevicePickerTests
 {
-    static readonly OutputDevice Phones = new("p", "Headphones (Any BT)"), HandsFree = new("h", "Headset (Any BT Hands-Free)"),
-        Monitor = new("m", "Monitor (HDMI)"), Speakers = new("s", "Speakers (USB)");
+    static readonly OutputDevice Cable = new("c", "CABLE Input (VB-Audio Virtual Cable)"), Wide = new("w", "CABLE In 16ch (VB-Audio Virtual Cable)"), Phones = new("p", "Headphones (USB)");
 
-    [Fact] public void Preferred_wins_over_default() => Assert.Equal(Speakers, DevicePicker.Pick([Phones, Monitor, Speakers], "p", "s").Headphones);
-    [Fact] public void Missing_preferred_falls_back_to_default() => Assert.Equal(Phones, DevicePicker.Pick([Phones, Monitor], "p", "gone").Headphones);
+    [Fact] public void Finds_the_plain_cable() { Assert.Equal(Cable, DevicePicker.Cable([Phones, Wide, Cable])); Assert.Equal(Wide, DevicePicker.Cable([Wide])); Assert.Null(DevicePicker.Cable([Phones])); }
 
-    [Fact] public void Hands_free_is_never_used()
-    {
-        var plan = DevicePicker.Pick([HandsFree, Phones], "h", "h");
-        Assert.Equal(Phones, plan.Headphones);
-        Assert.Null(plan.Sink);
-    }
-
-    [Fact] public void Sink_is_neither_headphones_nor_default()
-    {
-        Assert.Equal(Monitor, DevicePicker.Pick([Phones, Speakers, Monitor], "p", "s").Sink);
-        Assert.Equal(new OutputPlan(Speakers, Speakers, true), DevicePicker.Pick([Phones, Speakers], "p", "s"));
-    }
-
-    [Fact] public void Single_output_means_simple_mode()
-    {
-        var plan = DevicePicker.Pick([Phones], "p", null);
-        Assert.True(plan.Simple);
-        Assert.Equal(Phones, plan.Headphones);
-    }
-
-    [Fact] public void No_output_at_all_is_handled() => Assert.Equal(new OutputPlan(null, null, true), DevicePicker.Pick([], null, null));
+    [Theory]
+    [InlineData("Headphones (USB)", true)]
+    [InlineData("CABLE Input (VB-Audio Virtual Cable)", false)]
+    [InlineData("CABLE Output (VB-Audio Virtual Cable)", false)]
+    [InlineData("Headset (Any BT Hands-Free)", false)]
+    public void Only_real_devices_are_offered(string name, bool real) => Assert.Equal(real, DevicePicker.IsReal(name));
 }

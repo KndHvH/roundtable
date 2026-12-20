@@ -19,6 +19,8 @@ public interface IAudioSystem
     void SetLevel(uint pid, string deviceId, float volume, bool muted);
     /// <summary>Main process of the program that owns this one: its whole tree is captured. Zero when it is gone.</summary>
     uint RootOf(uint pid);
+    /// <summary>True when the second process opened the first one, so that capturing it catches both.</summary>
+    bool IsInside(uint pid, uint outer);
     bool IsRunning(uint pid, string process);
     IDisposable Capture(uint rootPid, SamplesHandler onSamples);
     /// <summary>Plays the mixer and keeps reconnecting until disposed. Reports true while sound is flowing.</summary>

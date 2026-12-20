@@ -9,7 +9,19 @@ public static class ClipLevels
     public static float At(float level, float gain) => level <= 0 || gain <= 0 ? 0 : (float)Math.Clamp(level + 20 * Math.Log10(gain) / Range, 0, 1);
     /// <param name="tracks">16 bit stereo. Read from the start to the end.</param>
     /// <returns>For each track, values from 0 to 1 relative to the loudest moment of the clip. Empty when the track is silent.</returns>
-    public static float[][] Of(IReadOnlyList<Stream> tracks, int parts)
+    public static float[][] Of(IReadOnlyList<Stream> tracks, int parts) => Of(tracks, parts, out _);
+    /// <param name="top">The loudest moment, to draw another track to the same scale.</param>
+    public static float[][] Of(IReadOnlyList<Stream> tracks, int parts, out double top)
+    {
+        var loud = Loudness(tracks, parts);
+        double most = top = loud.Max(l => l.Max());
+        return [.. loud.Select(l => l.Max() < .0005 ? [] : Scale(l, most))];
+    }
+    /// <summary>One track to the scale of others. Never empty, even when nothing is left to hear.</summary>
+    public static float[] Of(Stream track, int parts, double top) => Scale(Loudness([track], parts)[0], top);
+    static float[] Scale(double[] loud, double top) => [.. loud.Select(v => v <= 0 || top <= 0 ? 0f : (float)Math.Clamp(1 + 20 * Math.Log10(v / top) / Range, 0, 1))];
+
+    static double[][] Loudness(IReadOnlyList<Stream> tracks, int parts)
     {
         long frames = Math.Max(1, tracks.Max(t => t.Length) / 4);
         var buffer = new byte[1 << 18];
@@ -26,7 +38,6 @@ public static class ClipLevels
             }
             loud[t] = [.. sum.Select(x => Math.Sqrt(x * parts / frames))];
         }
-        double top = loud.Max(l => l.Max());
-        return [.. loud.Select(l => l.Max() < .0005 ? [] : l.Select(v => v <= 0 ? 0f : (float)Math.Max(0, 1 + 20 * Math.Log10(v / top) / Range)).ToArray())];
+        return loud;
     }
 }

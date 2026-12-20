@@ -18,6 +18,7 @@ static class SelfTest
         public void SetMuted(string id, bool m) => log($"test: would set mute={m}");
         public void SetLevel(uint pid, string id, float v, bool m) => a.SetLevel(pid, id, v, m);
         public uint RootOf(uint p) => a.RootOf(p);
+        public bool IsInside(uint pid, uint outer) => a.IsInside(pid, outer);
         public bool IsRunning(uint pid, string p) => a.IsRunning(pid, p);
         public IDisposable Capture(uint pid, SamplesHandler h) => a.Capture(pid, h);
         public IDisposable Play(string id, Mixer m, Action<bool> c) => a.Play(id, m, c);

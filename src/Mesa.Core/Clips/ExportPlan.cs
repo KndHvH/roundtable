@@ -5,7 +5,8 @@ namespace Mesa.Core.Clips;
 /// <param name="Channels">Which of the clip's sound tracks are heard: game, chat, media, microphone.</param>
 /// <param name="Video">Without it the result is an MP3 with only the sound.</param>
 /// <param name="Gains">How much louder or quieter each sound track gets. Null leaves them as they are.</param>
-public record ExportJob(string Input, string Output, double From, double To, bool[] Channels, int Megabytes, bool Video = true, float[]? Gains = null);
+/// <param name="Cleaned">Files with the whole track without noise, as 16 bit stereo at 48 kHz, that take the place of the clip's own.</param>
+public record ExportJob(string Input, string Output, double From, double To, bool[] Channels, int Megabytes, bool Video = true, float[]? Gains = null, string?[]? Cleaned = null);
 public record ExportSize(int VideoBits, int AudioBits, int Height, int Fps);
 
 public static class ExportPlan
@@ -27,15 +28,23 @@ public static class ExportPlan
     {
         static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
         string[] input = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-ss", N(job.From), "-t", N(job.To - job.From), "-i", job.Input];
+        var source = new Dictionary<int, string>();
+        for (int i = 0, n = 1; i < job.Channels.Length; i++)
+        {
+            source[i] = $"0:a:{i}";
+            if (!job.Channels[i] || job.Cleaned is not { } c || i >= c.Length || c[i] is not { } file) continue;
+            input = [.. input, "-ss", N(job.From), "-t", N(job.To - job.From), "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", file];
+            source[i] = $"{n++}:a:0";
+        }
         var heard = Enumerable.Range(0, job.Channels.Length).Where(i => job.Channels[i]).ToList();
         bool Changed(int i) => job.Gains is { } g && i < g.Length && g[i] != 1;
-        string Name(int i) => Changed(i) ? $"[v{i}]" : $"[0:a:{i}]";
-        string volumes = string.Concat(heard.Where(Changed).Select(i => $"[0:a:{i}]volume={N(job.Gains![i])}[v{i}];"));
+        string Name(int i) => Changed(i) ? $"[v{i}]" : $"[{source[i]}]";
+        string volumes = string.Concat(heard.Where(Changed).Select(i => $"[{source[i]}]volume={N(job.Gains![i])}[v{i}];"));
         const string Limit = "alimiter=limit=0.97:level=0[mix]";
         string[] sound = heard.Count switch
         {
             0 => ["-an"],
-            1 when volumes == "" => ["-map", $"0:a:{heard[0]}"],
+            1 when volumes == "" => ["-map", source[heard[0]]],
             1 => ["-filter_complex", volumes + Name(heard[0]) + Limit, "-map", "[mix]"],
             // Plain sum, as it was heard, with a limiter against clipping.
             _ => ["-filter_complex", volumes + string.Concat(heard.Select(Name)) + $"amix=inputs={heard.Count}:normalize=0," + Limit, "-map", "[mix]"],

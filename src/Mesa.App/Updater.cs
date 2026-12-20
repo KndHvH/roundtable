@@ -15,8 +15,13 @@ static class Updater
     const string Uninstall = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{8B0C6F0E-5D0B-4E0A-9C58-6A1C7E3F2D41}_is1";
     static readonly HttpClient Web = new() { Timeout = TimeSpan.FromMinutes(15) };
     public static volatile Update? Found;
-    public static volatile string Note = "";
+    /// <summary>What went wrong the last time, if anything.</summary>
+    public static volatile string Problem = "";
+    /// <summary>How much arrived. 100 while it installs.</summary>
+    public static volatile int Percent;
     public static volatile bool Busy;
+    /// <summary>Put off until the window is opened again.</summary>
+    public static volatile bool Later;
     public static Version Current { get; } = Assembly.GetExecutingAssembly().GetName().Version ?? new(1, 0);
 
     public static void Start()
@@ -42,7 +47,7 @@ static class Updater
     {
         if (Busy || Found is not { } update) return;
         Busy = true;
-        Note = "Downloading";
+        Problem = ""; Percent = 0;
         _ = Task.Run(async () =>
         {
             DirectoryInfo? folder = null;
@@ -51,15 +56,15 @@ static class Updater
                 folder = Directory.CreateTempSubdirectory("roundtable-update");
                 string file = Path.Combine(folder.FullName, $"Roundtable-Setup-{update.Version}.exe");
                 await Download(update, file);
-                Note = "Installing. Roundtable closes and opens again by itself.";
+                Percent = 100;
                 using var setup = Process.Start(new ProcessStartInfo(file, Arguments()) { UseShellExecute = true });
                 if (setup is not null) await setup.WaitForExitAsync();
                 // Getting here means the installer never closed this app.
-                Note = "The update was not installed. You can try again.";
+                Problem = "The update was not installed.";
             }
-            catch (InvalidDataException) { Note = "The download arrived damaged, so it was thrown away. Try again."; }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) { Note = "The download did not finish. Check the internet and try again."; }
-            catch (Win32Exception) { Note = "Windows did not open the installer. You can try again."; }
+            catch (InvalidDataException) { Problem = "The download arrived damaged, so it was thrown away."; }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) { Problem = "The download did not finish. Check the internet."; }
+            catch (Win32Exception) { Problem = "Windows did not open the installer."; }
             finally
             {
                 Busy = false;
@@ -83,7 +88,7 @@ static class Updater
                 sum.AppendData(block, 0, n);
                 await to.WriteAsync(block.AsMemory(0, n));
                 done += n;
-                Note = $"Downloading: {Math.Min(100, done * 100 / Math.Max(1, update.Size))}%";
+                Percent = (int)Math.Min(99, done * 100 / Math.Max(1, update.Size));
             }
         }
         if (Convert.ToHexStringLower(sum.GetHashAndReset()) != update.Sha256) throw new InvalidDataException();

@@ -24,9 +24,10 @@ sealed class MainWindow : Window
     float lastMicNoise = .8f;
     readonly float[] lastNoise = [.8f, .8f, .8f];
     readonly StackPanel programs = new(), effects = new(), order = new() { Margin = new(0, 8, 0, 0) }, micOrder = new() { Margin = new(0, 8, 0, 0) };
-    readonly TextBlock updateTitle = Look.Label("", 24, null, true), updateNote = Look.Label("", 15, Look.Soft);
-    readonly Button updateNow;
-    Button? updateTab;
+    readonly TextBlock updateTitle = Look.Label("", 18, Look.Room, true), updateNote = Look.Label("", 15, Look.Room);
+    readonly Button updateNow, updateLater;
+    readonly Border updateFill = new() { Background = Look.Room, Opacity = .18 };
+    readonly Grid updateBar = new() { Background = Look.Pink, Visibility = Visibility.Collapsed };
     readonly WrapPanel presets = new() { Margin = new(0, 8, 0, 8) }, themes = new();
     readonly Button[] clipModes = new Button[3], clipLengths = new Button[ClipLength.Choices.Length];
     readonly TextBlock clipNote = Look.Label("", 14, Look.Soft), lengthNote = Look.Label("", 14, Look.Soft);
@@ -62,7 +63,9 @@ sealed class MainWindow : Window
         table.Changed += send;
         table.SelectionChanged += () => { picked = true; OpenTab(0); Tick(); };
 
-        updateNow = Look.Button("Update now", Updater.Install, Look.Text, Look.Room);
+        updateNow = Look.Button("Update now", () => { Updater.Install(); ShowUpdate(); }, Look.Room, Look.Text);
+        updateLater = Look.Button("Later", () => { Updater.Later = true; ShowUpdate(); }, Brushes.Transparent, Look.Room);
+        FillUpdateBar();
 
         clips = new(send) { Visibility = Visibility.Collapsed };
         clipsButton = Look.Button("Clips", () => OpenClips(clips.Visibility != Visibility.Visible)); clipsButton.Margin = new(24, 0, 0, 0);
@@ -74,14 +77,14 @@ sealed class MainWindow : Window
 
         var tabRow = new WrapPanel { Margin = new(0, 0, 0, 12) };
         var pages = new Grid { MinHeight = 480 };
-        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Input", InputPage()), ("Output", OutputPage()), ("Settings", SettingsPage()), ("Update", UpdatePage()) })
+        foreach (var (name, page) in new (string, UIElement)[] { ("Channel", ChannelPage()), ("Shortcuts", KeysPage()), ("Input", InputPage()), ("Output", OutputPage()), ("Settings", SettingsPage()) })
         {
             int index = tabs.Count;
             var b = Look.Button(name, () => OpenTab(index), Brushes.Transparent);
             b.Margin = new(0, 0, 4, 0); b.FontSize = 17; b.Padding = new(11, 8, 11, 8);
             tabs.Add((b, page)); tabRow.Children.Add(b); pages.Children.Add(page);
         }
-        updateTab = tabs[^1].Tab; updateTab.Visibility = Visibility.Collapsed; ShowUpdate();
+        ShowUpdate();
         OpenTab(0);
         var side = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(34, 0, 0, 0) };
         side.Children.Add(tabRow); side.Children.Add(pages);
@@ -91,7 +94,7 @@ sealed class MainWindow : Window
         Grid.SetColumn(scroll, 1);
         foreach (var u in new UIElement[] { table, table.Rings, scroll }) middle.Children.Add(u);
         var root = new DockPanel { Background = Look.Room };
-        DockPanel.SetDock(top, Dock.Top); root.Children.Add(top); var body = new Grid(); body.Children.Add(middle); body.Children.Add(clips); root.Children.Add(body);
+        DockPanel.SetDock(top, Dock.Top); root.Children.Add(top); DockPanel.SetDock(updateBar, Dock.Bottom); root.Children.Add(updateBar); var body = new Grid(); body.Children.Add(middle); body.Children.Add(clips); root.Children.Add(body);
         Content = root;
 
         timer.Tick += (_, _) => OnTimer();
@@ -140,7 +143,7 @@ sealed class MainWindow : Window
         return clips;
     }
 
-    public void OpenTab(int i) { StopRecording(); for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Collapsed; tabs[k].Tab.Foreground = k == i ? Look.Text : tabs[k].Tab == updateTab ? Look.Pink : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
+    public void OpenTab(int i) { StopRecording(); for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Collapsed; tabs[k].Tab.Foreground = k == i ? Look.Text : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
 
     StackPanel ChannelPage()
     {
@@ -180,24 +183,35 @@ sealed class MainWindow : Window
         return p;
     }
 
-    StackPanel UpdatePage()
+    void FillUpdateBar()
     {
-        var p = new StackPanel();
-        var about = Look.Label($"You have {Updater.Current.ToString(2)}. Roundtable closes, updates and opens again. Your settings and clips stay.", 16, Look.Soft); about.Margin = new(0, 4, 0, 18);
-        updateNow.HorizontalAlignment = HorizontalAlignment.Left; updateNote.Margin = new(0, 12, 0, 0);
-        AutomationProperties.SetLiveSetting(updateNote, AutomationLiveSetting.Polite);
-        foreach (var u in new UIElement[] { updateTitle, about, updateNow, updateNote }) p.Children.Add(u);
-        return p;
+        // Fills up from the left with the download.
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(updateTitle); words.Children.Add(updateNote);
+        var row = new DockPanel { Margin = new(30, 12, 30, 12) };
+        updateLater.Margin = new(20, 0, 8, 0);
+        updateNow.VerticalAlignment = updateLater.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(updateNow, Dock.Right); DockPanel.SetDock(updateLater, Dock.Right);
+        foreach (var u in new UIElement[] { updateNow, updateLater, words }) row.Children.Add(u);
+        updateFill.HorizontalAlignment = HorizontalAlignment.Left; updateFill.Width = 0;
+        updateBar.SizeChanged += (_, _) => ShowUpdate();
+        AutomationProperties.SetLiveSetting(updateTitle, AutomationLiveSetting.Polite);
+        updateBar.Children.Add(updateFill); updateBar.Children.Add(row);
     }
-    /// <summary>The tab only exists while there is something newer to install.</summary>
+    /// <summary>The strip at the bottom only exists while there is something newer to install.</summary>
     void ShowUpdate()
     {
+        bool busy = Updater.Busy, exporting = clips.Exporting;
+        updateBar.Visibility = Updater.Found is not null && (busy || !Updater.Later) ? Visibility.Visible : Visibility.Collapsed;
         if (Updater.Found is not { } found) return;
-        updateTab!.Visibility = Visibility.Visible;
-        updateTitle.Text = $"Version {found.Version} is here";
-        bool exporting = clips.Exporting;
-        updateNow.IsEnabled = !Updater.Busy && !exporting;
-        updateNote.Text = exporting && !Updater.Busy ? "Wait for the clip that is being exported." : Updater.Note;
+        int percent = Updater.Percent; string problem = Updater.Problem;
+        updateTitle.Text = busy ? $"{(percent == 100 ? "Installing" : "Downloading")} {found.Version}" : problem != "" ? problem : $"Version {found.Version} is here";
+        updateNote.Text = busy ? percent == 100 ? "Roundtable closes and opens again by itself." : $"{percent}%"
+            : exporting ? "Wait for the clip that is being exported." : problem != "" ? "You can try again." : $"You have {Updater.Current.ToString(2)}. Roundtable closes, updates and opens again.";
+        updateNow.Content = problem != "" ? "Try again" : "Update now";
+        updateNow.IsEnabled = !exporting;
+        updateNow.Visibility = updateLater.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        updateFill.Width = busy ? updateBar.ActualWidth * percent / 100 : 0;
     }
 
     StackPanel InputPage()

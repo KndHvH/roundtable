@@ -21,6 +21,25 @@ public class ClipVolumeTests
     [Fact] public void One_louder_channel_is_limited_too() =>
         Assert.Contains("[0:a:1]volume=4[v1];[v1]alimiter=limit=0.97:level=0[mix] -map [mix]", Args(Job([false, true], [1, 4], false)));
 
+    [Fact] public void Export_takes_the_channels_without_noise_from_their_own_files()
+    {
+        string a = string.Join(' ', ExportPlan.Arguments(new("in.mp4", "out.mp4", 2, 8, [true, true, true, true], 0, true, [1, 1, 1, 2], [null, "chat.raw", null, "mic.raw"]), null, "log")[0]);
+        Assert.Contains("-i in.mp4 -ss 2 -t 6 -f s16le -ar 48000 -ac 2 -i chat.raw -ss 2 -t 6 -f s16le -ar 48000 -ac 2 -i mic.raw", a);
+        Assert.Contains("[2:a:0]volume=2[v3];[0:a:0][1:a:0][0:a:2][v3]amix=inputs=4", a);
+    }
+    [Fact] public void A_muted_channel_without_noise_is_not_read()
+    {
+        string a = string.Join(' ', ExportPlan.Arguments(new("in.mp4", "out.mp4", 0, 8, [false, true], 0, true, null, ["game.raw", "chat.raw"]), null, "log")[0]);
+        Assert.DoesNotContain("game.raw", a); Assert.Contains("-map 1:a:0", a);
+    }
+    [Fact] public void A_cleaned_track_is_drawn_to_the_scale_of_the_others()
+    {
+        static MemoryStream Tone(short v) { var s = new short[9600]; Array.Fill(s, v); return new(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.AsSpan()).ToArray()); }
+        var all = ClipLevels.Of([Tone(16000), Tone(1600), Tone(0)], 10, out double top);
+        Assert.Equal(all[1], ClipLevels.Of(Tone(1600), 10, top)); Assert.Empty(all[2]);
+        Assert.Equal(new float[10], ClipLevels.Of(Tone(0), 10, top));
+    }
+
     [Fact] public void Preview_moves_the_volume_without_a_jump()
     {
         var s = new short[1000]; Array.Fill(s, (short)16384); var mix = new float[1000];

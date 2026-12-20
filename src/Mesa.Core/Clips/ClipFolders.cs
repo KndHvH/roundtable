@@ -1,7 +1,7 @@
 using System.Globalization;
 namespace Mesa.Core.Clips;
 
-public record ClipFile(string Path, DateTime When, long Bytes);
+public record ClipFile(string Path, DateTime When, long Bytes, bool Favorite = false);
 
 /// <summary>A folder of the clip list. It only exists on screen; the files stay where they are.</summary>
 /// <param name="Key">Stays the same while the folder exists, so an open one can stay open.</param>
@@ -13,14 +13,20 @@ public record ClipFolder(string Key, string Name, IReadOnlyList<ClipFolder> Fold
     public string Size => (Bytes / 1e9).ToString(Bytes < 100_000_000 ? "0.00" : "0.0", CultureInfo.InvariantCulture) + " GB";
 }
 
-/// <summary>Sorts clips by age: loose for an hour, then by day, after a week by week, after a month by month, after a year by year.</summary>
+/// <summary>Sorts clips by age: loose for an hour, then by day, after a week by week, after a month by month, after a year by year. Favorites stay together at the top, whatever their age.</summary>
 public static class ClipFolders
 {
+    /// <summary>Key of the folder with the favorites.</summary>
+    public const string Favorites = "/favorites";
     static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
     /// <returns>The top of the list: the loose clips and the folders, newest first.</returns>
-    public static ClipFolder Arrange(IEnumerable<ClipFile> clips, DateTime now) =>
-        Build("", "", clips.OrderByDescending(c => c.When).Select(c => (c, PathOf(c.When, now))), 0);
+    public static ClipFolder Arrange(IEnumerable<ClipFile> clips, DateTime now)
+    {
+        var all = clips.OrderByDescending(c => c.When).ToLookup(c => c.Favorite);
+        var top = Build("", "", all[false].Select(c => (c, PathOf(c.When, now))), 0);
+        return all[true].Any() ? top with { Folders = [new(Favorites, "Favorites", [], [.. all[true]]), .. top.Folders] } : top;
+    }
 
     static ClipFolder Build(string key, string name, IEnumerable<(ClipFile Clip, (string Key, string Name)[] Path)> clips, int depth)
     {

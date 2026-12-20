@@ -13,6 +13,9 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
     sealed class Captured { public required uint Root; public required MixerSource Source; public required IDisposable Capture; public HashSet<uint> Routed = [], Family = []; }
     readonly MesaState state = store.Load();
     readonly Dictionary<string, Captured> captured = [];
+    // A capture always includes the programs opened by that one, as a game opened by Steam. Such a launcher plays
+    // outside the mixer while the process noted here is captured, or the game would be heard twice.
+    readonly Dictionary<string, uint> launchers = [];
     IDisposable? player;
     OutputDevice? headphones, cable;
     volatile bool connected;
@@ -272,6 +275,7 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
             if (state.PreviousRoutes.ContainsKey(name)) { RestoreRoutes(name, sessions.Select(s => s.Pid)); store.Save(state); }
             return false;
         }
+        if (StaysOutside(name, sessions)) return false;
         if (!state.PreviousRoutes.ContainsKey(name)) { state.PreviousRoutes[name] = audio.GetRoutes(sessions[0].Pid); store.Save(state); }
         // The process making sound decides which tree to capture.
         uint speaker = (sessions.Find(s => s.Active) ?? sessions[0]).Pid;
@@ -280,6 +284,9 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         {
             uint root = audio.RootOf(speaker);
             if (root == 0) return true;
+            if (captured.Values.FirstOrDefault(o => audio.IsInside(o.Root, root)) is { } inner) { launchers[name] = inner.Root; return !StaysOutside(name, sessions); }
+            // Its own launcher goes out before this one comes in.
+            foreach (var (other, o) in captured.ToList()) if (audio.IsInside(root, o.Root)) { Release(other); launchers[other] = root; }
             var source = Mixer.AddSource(channel.Value, name);
             try { captured[name] = c = new() { Root = root, Source = source, Capture = audio.Capture(root, source.Write) }; }
             catch { Mixer.RemoveSource(source); throw; }
@@ -292,6 +299,14 @@ public sealed class MixerEngine(IAudioSystem audio, StateStore store, Action<str
         bool direct = sessions.Any(s => s.Active && s.DeviceId != cable!.Id);
         c.Source.Live = !direct;
         return direct;
+    }
+
+    bool StaysOutside(string name, List<AudioSession> sessions)
+    {
+        if (!launchers.TryGetValue(name, out uint inner)) return false;
+        if (captured.Values.All(c => c.Root != inner)) { launchers.Remove(name); return false; }
+        if (state.PreviousRoutes.ContainsKey(name)) { log($"{name} opened a captured program, so it plays outside"); RestoreRoutes(name, sessions.Select(s => s.Pid)); store.Save(state); }
+        return true;
     }
 
     void RestoreRoutes(string name, IEnumerable<uint> pids)

@@ -12,4 +12,12 @@ public static class ProcessFamily
         while (all.TryGetValue(pid, out var p) && all.TryGetValue(p.Parent, out var up) && string.Equals(up.Name, self.Name, StringComparison.OrdinalIgnoreCase) && seen.Add(p.Parent)) pid = p.Parent;
         return pid;
     }
+
+    /// <summary>True when a process was opened by another one, directly or through others. Capturing that one catches this one too.</summary>
+    public static bool IsInside(uint pid, uint outer, IReadOnlyDictionary<uint, (uint Parent, string Name)> all)
+    {
+        var seen = new HashSet<uint>();
+        while (seen.Add(pid) && all.TryGetValue(pid, out var p)) { if (p.Parent == outer) return pid != outer; pid = p.Parent; }
+        return false;
+    }
 }

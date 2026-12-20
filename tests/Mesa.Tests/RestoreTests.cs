@@ -22,6 +22,8 @@ sealed class FakeAudio : IAudioSystem
     public void SetLevel(uint pid, string id, float v, bool m) { OnChange?.Invoke(); Open = [.. Open.Select(s => s.Pid == pid && s.DeviceId == id ? s with { Volume = v, Muted = m } : s)]; }
     public Dictionary<uint, uint> Roots = []; public List<uint> Captured = [];
     public uint RootOf(uint pid) => Roots.GetValueOrDefault(pid, Open.Any(s => s.Pid == pid) ? pid : 0);
+    public Dictionary<uint, uint> OpenedBy = [];
+    public bool IsInside(uint pid, uint outer) => OpenedBy.GetValueOrDefault(pid) == outer;
     public bool IsRunning(uint pid, string p) => Open.Any(s => s.Pid == pid) || Roots.ContainsValue(pid);
     public IDisposable Capture(uint pid, SamplesHandler h) { Captures++; Captured.Add(pid); return new End(() => Captures--); }
     public IDisposable Play(string id, Mixer m, Action<bool> c) { if (FailPlay) throw new InvalidOperationException("no device"); Plays++; Connected = c; c(true); return new End(() => Plays--); }

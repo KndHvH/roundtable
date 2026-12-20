@@ -35,6 +35,7 @@ static class Look
           <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}" BorderThickness="2" BorderBrush="Transparent">
             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/></Border>
           <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".85"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value=".45"/></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="FOCUS"/></Trigger></ControlTemplate.Triggers>
         </ControlTemplate>
         """;
@@ -46,6 +47,12 @@ static class Look
           </Track></ControlTemplate></Setter.Value></Setter>
         </Style>
         """;
+    /// <summary>Sound with a small cross.</summary>
+    public static FrameworkElement NoiseIcon(Brush colour) => new System.Windows.Shapes.Path
+    {
+        Data = Geometry.Parse("M2,8 V10 M5.5,5.5 V12.5 M9,3 V15 M12.5,6 V9 M12,12 L16,16 M16,12 L12,16"), Stroke = colour, StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+        Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Center
+    };
     public static TextBlock Label(string t, double size = 16, Brush? color = null, bool bold = false) => new() { Text = t, FontSize = size, Foreground = color ?? Text, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     public static Button Button(string t, Action click, Brush? back = null, Brush? fore = null)
     {

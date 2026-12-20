@@ -28,6 +28,8 @@ static class Program
         if (args is ["--fps", var report]) { Fps(report); return; }
         if (args is ["--clipview", var clip, var png, ..]) { ClipTest(clip, png, args.Length > 3); return; }
         if (args is ["--cliplist", var listed]) { ClipListTest(listed); return; }
+        if (args is ["--noiseview", var noisyClip, var drawn]) { NoiseViewTest(noisyClip, drawn); return; }
+        if (args is ["--clean", var noisy, var cleaned]) { CleanTest(noisy, cleaned); return; }
         if (args is ["--export", var source, var folder]) { ExportTest(source, folder); return; }
         if (args is ["--themes", var switched]) { ThemeTest(switched); return; }
         if (args is ["--drag", var result]) { DragTest(result); return; }
@@ -108,6 +110,54 @@ static class Program
         };
         app.Run(w);
         System.IO.File.WriteAllLines(png + ".txt", lines);
+    }
+
+    // Presses the noise buttons of an open clip, and draws the window while they work and after.
+    static void NoiseViewTest(string clip, string png)
+    {
+        var v = new EngineView(EngineStatus.Playing, true, null, [], [], [.. Enum.GetValues<ChannelId>().Select(i => new ChannelView(i, .5f, false, 0, new float[5]))], .5f, false, "mic", false, [], new KeyScheme().ToSaved(), "", null, true, new(true, true, 1));
+        var app = new Application(); var lines = new List<string>(); int ticks = 0;
+        Updater.Found = new(new(1, 10), "", "", 0);
+        var w = new MainWindow(() => v, _ => { }) { Left = -4000, Top = 0, ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        var view = w.OpenClips(true); view.Quiet(); view.Saved = () => []; w.Loaded += (_, _) => view.Open(clip);
+        void Draw(string file)
+        {
+            w.UpdateLayout(); var e = (FrameworkElement)w.Content; var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)e.ActualWidth, (int)e.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(e);
+            var p = new System.Windows.Media.Imaging.PngBitmapEncoder(); p.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); using var f = System.IO.File.Create(file); p.Save(f);
+        }
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        t.Tick += (_, _) =>
+        {
+            if (!view.Ready) { if (++ticks > 30) { lines.Add("never opened"); w.Close(); } return; }
+            if (ticks < 100) { ticks = 100; view.Unmute(); view.PressNoise(0); view.PressNoise(1); view.PressNoise(3); return; }
+            lines.Add(view.NoiseState);
+            if (++ticks == 102) { view.PressNoise(1); Draw(png + ".busy.png"); }
+            if (ticks == 125) { Draw(png); view.PressNoise(0); view.Open(clip); view.Open(clip); } // off again, then another clip at once
+            if (ticks > 130) { t.Stop(); w.Close(); }
+        };
+        t.Start(); app.Run(w);
+        System.IO.File.WriteAllLines(png + ".txt", lines.Distinct());
+    }
+
+    // Takes the noise out of the first channel and the microphone, opens nothing, and exports with and without it.
+    static void CleanTest(string clip, string folder)
+    {
+        var lines = new List<string>(); var s = new ClipSound(clip);
+        foreach (int c in new[] { 0, 3 })
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew(); int steps = 0;
+            s.RemoveNoise(c, _ => steps++, default); s.Quiet[c] = true;
+            lines.Add($"channel {c}: {watch.ElapsedMilliseconds} ms, {steps} steps, level {s.Levels[c].Average():F2} to {s.LevelsNow(c).Average():F2}");
+        }
+        var stop = new CancellationTokenSource(); stop.Cancel();
+        try { s.RemoveNoise(1, _ => { }, stop.Token); lines.Add("FAIL stopping did nothing"); } catch (OperationCanceledException) { lines.Add($"{(!s.IsCleaned(1) ? "ok  " : "FAIL")} can be stopped"); }
+        var files = s.CleanFiles; s.Hold();
+        s.Dispose(); lines.Add($"{(System.IO.File.Exists(files[0]) ? "ok  " : "FAIL")} files stay while an export reads them");
+        foreach (var (name, use) in new[] { ("noisy", (string?[]?)null), ("clean", files) })
+            foreach (int mb in new[] { 0, 10 })
+                try { string to = System.IO.Path.Combine(folder, $"{name}{mb}.mp4"); Exporter.Run(new(clip, to, 2, 8, [true, false, false, true], mb, true, [1, 1, 1, 2], use), 720, _ => { }); lines.Add($"ok   {to}"); } catch (Exception e) { lines.Add("FAIL " + e.Message); }
+        s.LetGo(); lines.Add($"{(!System.IO.File.Exists(files[0]) ? "ok  " : "FAIL")} files are gone afterwards");
+        System.IO.File.WriteAllLines(System.IO.Path.Combine(folder, "clean.txt"), lines);
     }
 
     static void ExportTest(string source, string folder)
@@ -202,7 +252,11 @@ static class Program
         ChannelView[] c = [new(ChannelId.Game, .72f, false, .3f, [-6, -3, 1, 6, 3]), new(ChannelId.Chat, .85f, false, .1f, new float[5], .8f), new(ChannelId.Media, .38f, true, 0, new float[5])];
         OutputDevice d = new("a", "Headphones (Example)"), other = new("b", "Monitor (Example)");
         var v = new EngineView(EngineStatus.Playing, true, d, [d, other], [new("ExampleGame", ChannelId.Game, false), new("Discord", ChannelId.Chat, true), new("firefox", ChannelId.Media, false), new("notepad", null, false, @"C:\Windows\System32\notepad.exe")], c, .8f, false, "Mic", false, [], new KeyScheme().ToSaved(), "", [d, other, new("c", "Wired headphones (Example)")], true, new(true, true, 1, false, true, 60), new() { ["ExampleGame"] = .3f, ["Discord"] = .1f, ["firefox"] = 0 }, new([new("x", "Desk microphone (Example)"), new("y", "Webcam (Example)")], ["y"], "y"));
-        if (tab == 5) { Updater.Found = new(new(1, 1), "", "", 0); Updater.Note = "Downloading: 42%"; }
+        if (tab is >= 5 and <= 7) // the update strip: new, arriving, failed
+        {
+            Updater.Found = new(new(1, 10), "", "", 0); Updater.Busy = tab == 6; Updater.Percent = 42; if (tab == 7) Updater.Problem = "The download did not finish. Check the internet.";
+            tab = 0;
+        }
         if (tab == 1) v = v with { Programs = [.. v.Programs.Where(p => p.Channel is not null)] }; // nothing off the table
         if (tab == 9) { v = v with { Status = EngineStatus.NeedsCable, On = false }; tab = 0; }
         var app = new Application();

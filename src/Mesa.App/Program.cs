@@ -78,6 +78,7 @@ static class Program
         var view = w.OpenClips(false);
         Mesa.Core.Clips.ClipFile[] clips = [.. new[] { .2, .7, 3, 5, 26, 50, 75, 24 * 9, 24 * 16, 24 * 45, 24 * 46, 24 * 80, 24 * 400, 24 * 480 }.Select(h => { var t = now.AddHours(-h); return new Mesa.Core.Clips.ClipFile($@"C:\none\ExampleGame {t:yyyy-MM-dd HH-mm-ss}.mp4", t, 500_000_000); })];
         view.Saved = () => clips;
+        string stars = png + ".stars.tmp"; System.IO.File.Delete(stars); view.Stars = new(stars);
         void Unfold(Mesa.Core.Clips.ClipFolder f) { view.Unfolded.Add(f.Key); foreach (var x in f.Folders) Unfold(x); }
         void Draw(string file)
         {
@@ -106,6 +107,17 @@ static class Program
             Click(target.Key); Draw(png + ".asking.png"); Click(target.Key); lines.Add($"{(gone.Count == 0 ? "ok  " : "FAIL")} double click deletes nothing");
             view.Fill(); Thread.Sleep(700); Click(target.Key); lines.Add($"{(gone.Count == 0 ? "ok  " : "FAIL")} a new list asks again");
             Thread.Sleep(700); Click(target.Key); lines.Add($"{(gone.SequenceEqual(inside) && clips.Length == all - inside.Length ? "ok  " : "FAIL")} second click deletes the {inside.Length} clips of {target.Name} and no other");
+            System.Windows.Controls.Button StarOf(Mesa.Core.Clips.ClipFile f) => (System.Windows.Controls.Button)((System.Windows.Controls.Panel)view.Scroll.Content).Children.OfType<System.Windows.Controls.Grid>().First(x => Equals(x.Tag, f.Path)).Children[1];
+            void Press(Mesa.Core.Clips.ClipFile f) => StarOf(f).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Mesa.Core.Clips.ClipFile loose = clips[0], today = clips[2], other = clips[3]; string day = Mesa.Core.Clips.ClipFolders.Arrange([today], now).Folders[0].Key;
+            view.Unfolded.Add(Mesa.Core.Clips.ClipFolders.Favorites); view.Unfolded.Add(day); view.Fill(); view.Scroll.ScrollToTop();
+            Press(loose); Press(today); Draw(png + ".stars.png");
+            var first = ((System.Windows.Controls.Panel)view.Scroll.Content).Children.OfType<FrameworkElement>().Select(x => x.Tag).Take(3);
+            lines.Add($"{(first.SequenceEqual([Mesa.Core.Clips.ClipFolders.Favorites, loose.Path, today.Path]) ? "ok  " : "FAIL")} favorites are first");
+            int had = gone.Count; Click(day); Thread.Sleep(700); Click(day);
+            lines.Add($"{(gone.Count > had && !gone.Contains(today.Path) ? "ok  " : "FAIL")} deleting the day leaves its favorite ({gone.Count - had} deleted)");
+            Press(loose); Press(today); lines.Add($"{(!view.Stars.Has(loose.Path) && !view.Stars.Has(today.Path) ? "ok  " : "FAIL")} stars can be taken back");
+            System.IO.File.Delete(stars);
             w.Close();
         };
         app.Run(w);

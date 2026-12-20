@@ -127,7 +127,9 @@ sealed class ClipsView : Grid, IDisposable
 
     /// <summary>Where the list comes from. Replaced only to draw made-up clips.</summary>
     internal Func<IEnumerable<ClipFile>> Saved = () => Directory.Exists(Ffmpeg.Folder) ? new DirectoryInfo(Ffmpeg.Folder).GetFiles("*.mp4").Select(f => new ClipFile(f.FullName, f.LastWriteTime, f.Length)) : [];
-    internal readonly HashSet<string> Unfolded = [];
+    internal FavoriteClips Stars = new();
+    ClipFolder Arrange() => ClipFolders.Arrange(Saved().Select(f => f with { Favorite = Stars.Has(f.Path) }), DateTime.Now);
+    internal readonly HashSet<string> Unfolded = [ClipFolders.Favorites];
     readonly DispatcherTimer aging = new() { Interval = TimeSpan.FromSeconds(30) };
     string arranged = "";
     string? condemned, exportSource;
@@ -135,7 +137,7 @@ sealed class ClipsView : Grid, IDisposable
     internal Action<string> Discard = Recycle;
     static string Arrangement(ClipFolder top) => $"{DateTime.Today:d}|{string.Join('|', top.Files.Select(f => f.Path))}";
 
-    public void Fill() => Fill(ClipFolders.Arrange(Saved(), DateTime.Now));
+    public void Fill() => Fill(Arrange());
     void Fill(ClipFolder top, string? condemn = null)
     {
         condemned = condemn; // a confirmation only counts for the list it was asked on
@@ -145,12 +147,15 @@ sealed class ClipsView : Grid, IDisposable
         empty.Visibility = open is null ? Visibility.Visible : Visibility.Collapsed;
     }
     /// <summary>Moves clips into their folders while the list is being looked at.</summary>
-    void Age() { var top = ClipFolders.Arrange(Saved(), DateTime.Now); if (Arrangement(top) != arranged) Fill(top); }
+    void Age() { var top = Arrange(); if (Arrangement(top) != arranged) Fill(top); }
 
     void AddRows(ClipFolder folder, int depth)
     {
+        // Favorites go above the loose clips, where they are always found.
+        foreach (var f in folder.Folders.Where(f => f.Key == ClipFolders.Favorites)) AddFolder(f);
         foreach (var f in folder.Files) list.Children.Add(ClipRow(f, depth));
-        foreach (var f in folder.Folders)
+        foreach (var f in folder.Folders.Where(f => f.Key != ClipFolders.Favorites)) AddFolder(f);
+        void AddFolder(ClipFolder f)
         {
             list.Children.Add(FolderRow(f, depth));
             if (Unfolded.Contains(f.Key)) AddRows(f, depth + 1);
@@ -176,16 +181,18 @@ sealed class ClipsView : Grid, IDisposable
         AutomationProperties.SetName(b, $"{(unfolded ? "Close" : "Open")} folder {f.Name}, {f.Size}");
 
         var both = new DockPanel { Margin = Indent(depth), Tag = f.Key };
-        DockPanel.SetDock(trash, Dock.Right); both.Children.Add(trash); both.Children.Add(b);
+        // Favorites are only deleted one by one.
+        if (f.Key != ClipFolders.Favorites) { DockPanel.SetDock(trash, Dock.Right); both.Children.Add(trash); }
+        both.Children.Add(b);
         return both;
     }
     /// <summary>The rows are new after every change, so the keyboard has to be put back.</summary>
-    void Focus(string key, bool trash) => list.Children.OfType<DockPanel>().FirstOrDefault(x => Equals(x.Tag, key))?.Children[trash ? 0 : 1].Focus();
+    void Focus(string key, bool trash) => list.Children.OfType<DockPanel>().FirstOrDefault(x => Equals(x.Tag, key))?.Children[^(trash ? 2 : 1)].Focus();
 
     void Condemn(ClipFolder f)
     {
         condemnedAt = Environment.TickCount64;
-        Fill(ClipFolders.Arrange(Saved(), DateTime.Now), f.Key);
+        Fill(Arrange(), f.Key);
         Focus(f.Key, true);
     }
     void DeleteFolder(ClipFolder f)
@@ -205,7 +212,16 @@ sealed class ClipsView : Grid, IDisposable
         catch (Exception e) when (e is IOException or OperationCanceledException or UnauthorizedAccessException) { }
     }
 
-    Button ClipRow(ClipFile f, int depth)
+    void Star(ClipFile f)
+    {
+        bool saved = Stars.Set(f.Path, !f.Favorite);
+        Fill();
+        if (!saved) note.Text = "The star could not be saved.";
+        // The row may have moved to a folder that is closed.
+        list.Children.OfType<Grid>().FirstOrDefault(x => Equals(x.Tag, f.Path))?.Children[1].Focus();
+    }
+
+    Grid ClipRow(ClipFile f, int depth)
     {
         bool here = f.Path == open;
         var text = new StackPanel();
@@ -213,9 +229,14 @@ sealed class ClipsView : Grid, IDisposable
         if (name.Length > 20) name = name[..^20].TrimEnd();
         text.Children.Add(Look.Label(name, 16, here ? Look.Room : Look.Text, true));
         text.Children.Add(Look.Label($"{f.When:MMM d, HH:mm}, {Math.Max(1, f.Bytes / 1_000_000)} MB", 14, here ? Look.Room : Look.Soft));
-        var b = Look.Button("", () => Open(f.Path), here ? Look.Text : Look.Felt); b.Content = text; b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Margin = Indent(depth);
+        var b = Look.Button("", () => Open(f.Path), here ? Look.Text : Look.Felt); b.Content = text; b.HorizontalContentAlignment = HorizontalAlignment.Left; text.Margin = new(0, 0, 26, 0);
         AutomationProperties.SetName(b, $"Open clip {name} from {f.When:MMM d HH:mm}");
-        return b;
+        var star = Look.Button(f.Favorite ? "\uE735" : "\uE734", () => Star(f), Brushes.Transparent, here ? Look.Room : f.Favorite ? Look.Channel[2] : Look.Soft);
+        star.FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"); star.FontSize = 16; star.Padding = new(8);
+        star.HorizontalAlignment = HorizontalAlignment.Right; star.VerticalAlignment = VerticalAlignment.Center; star.Margin = new(0, 0, 4, 0);
+        star.ToolTip = f.Favorite ? "Remove from favorites" : "Add to favorites";
+        AutomationProperties.SetName(star, $"{star.ToolTip}: {name} from {f.When:MMM d HH:mm}");
+        return new Grid { Margin = Indent(depth), Tag = f.Path, Children = { b, star } };
     }
 
     public async void Open(string file)

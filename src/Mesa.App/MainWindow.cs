@@ -17,11 +17,9 @@ sealed class MainWindow : Window
     readonly TableView table = new();
     readonly EqView eq = new();
     readonly TextBlock status = Look.Label("", 16, Look.Soft), title = Look.Label("", 34, null, true), keyNote = Look.Label("", 15, Look.Channel[2]), example = Look.Label("", 16, Look.Soft), noiseNote = Look.Label("", 14, Look.Soft);
-    readonly Button power, output, mute, micButton, noiseToggle, micNoiseToggle, autostart;
+    readonly Button power, output, mute, micButton, noiseToggle, micNoiseToggle, micHear, autostart;
     readonly Bar noise = new Bar(Look.Text, Look.Felt2, "Noise filter strength") { MinWidth = 160, Margin = new(12, 0, 0, 0) }.Setup();
-    readonly Bar micNoise = new Bar(Look.Text, Look.Felt2, "Microphone noise filter strength") { MinWidth = 160, Margin = new(12, 0, 0, 0) }.Setup();
     readonly TextBlock micNoiseNote = Look.Label("", 14, Look.Soft);
-    float lastMicNoise = .8f;
     readonly float[] lastNoise = [.8f, .8f, .8f];
     readonly StackPanel programs = new(), effects = new(), order = new() { Margin = new(0, 8, 0, 0) }, micOrder = new() { Margin = new(0, 8, 0, 0) };
     readonly TextBlock updateTitle = Look.Label("", 18, Look.Room, true), updateNote = Look.Label("", 15, Look.Room);
@@ -57,8 +55,8 @@ sealed class MainWindow : Window
         autostart = Look.Button("", () => { if (view is { } v) send(new("autostart", null, v.Autostart ? 0 : 1)); });
         noiseToggle = Look.Button("", () => { if (view is { } v && table.Selected is var i) send(new("noise", (ChannelId)i, v.Channels[i].Noise > 0 ? 0 : lastNoise[i])); });
         noise.Changed += x => { if (table.Selected is var i) { lastNoise[i] = Math.Max(.05f, (float)x); send(new("noise", (ChannelId)i, lastNoise[i])); } };
-        micNoiseToggle = Look.Button("", () => { if (view is { } v) send(new("micnoise", null, v.MicNoise > 0 ? 0 : lastMicNoise)); });
-        micNoise.Changed += x => { lastMicNoise = Math.Max(.05f, (float)x); send(new("micnoise", null, lastMicNoise)); };
+        micNoiseToggle = Look.Button("", () => { if (view is { } v) send(new("micnoise", null, v.MicNoise > 0 ? 0 : 1)); });
+        micHear = Look.Button("", () => { if (view is { } v) send(new("michear", null, v.MicHeard ? 0 : 1)); }); micHear.Margin = new(12, 0, 0, 0);
         eq.Changed += g => { send(new("eq", (ChannelId)table.Selected, 0, null, g)); };
         table.Changed += send;
         table.SelectionChanged += () => { picked = true; OpenTab(0); Tick(); };
@@ -137,13 +135,13 @@ sealed class MainWindow : Window
 
     public ClipsView OpenClips(bool show)
     {
-        StopRecording();
+        StopRecording(); StopHearing();
         clips.Visibility = show ? Visibility.Visible : Visibility.Collapsed; middle.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         clipsButton.Content = show ? "Back to the table" : "Clips";
         return clips;
     }
 
-    public void OpenTab(int i) { StopRecording(); for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Collapsed; tabs[k].Tab.Foreground = k == i ? Look.Text : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
+    public void OpenTab(int i) { StopRecording(); StopHearing(); for (int k = 0; k < tabs.Count; k++) { tabs[k].Page.Visibility = k == i ? Visibility.Visible : Visibility.Collapsed; tabs[k].Tab.Foreground = k == i ? Look.Text : Look.Soft; tabs[k].Tab.Background = k == i ? Look.Felt : Brushes.Transparent; } }
 
     StackPanel ChannelPage()
     {
@@ -220,7 +218,7 @@ sealed class MainWindow : Window
         p.Children.Add(Look.Label("Microphone priority", 24, null, true));
         p.Children.Add(Look.Label("Windows uses the first one that is connected. Programs set to the default microphone follow it.", 15, Look.Soft)); p.Children.Add(micOrder);
         var t = Look.Label("Noise", 24, null, true); t.Margin = new(0, 26, 0, 6); p.Children.Add(t);
-        var clean = new DockPanel(); clean.Children.Add(micNoiseToggle); clean.Children.Add(micNoise); p.Children.Add(clean);
+        var clean = new StackPanel { Orientation = Orientation.Horizontal }; clean.Children.Add(micNoiseToggle); clean.Children.Add(micHear); p.Children.Add(clean);
         micNoiseNote.Margin = new(0, 6, 0, 0); p.Children.Add(micNoiseNote);
         return p;
     }
@@ -333,6 +331,8 @@ sealed class MainWindow : Window
 
     static string Pretty(string key) => key.Replace("+", " + ").Replace("Right", "→").Replace("Left", "←");
     void StartRecording(string id) { StopRecording(); recording = id; keyButtons[id].Content = "Press a key"; send(new("pausekeys", null, 1)); }
+    // Nobody wants to go on hearing themselves after leaving the page.
+    void StopHearing() { if (view?.MicHeard == true) send(new("michear")); }
     void StopRecording() { if (recording is null) return; recording = null; send(new("pausekeys", null, 0)); ShowKeys(); }
     void RecordKey(object sender, KeyEventArgs e)
     {
@@ -387,11 +387,10 @@ sealed class MainWindow : Window
             clipNote.Text = mode switch { 0 => "Nothing is recorded.", 1 => "Records the screen while a game is open in the Game area.", _ => "Records the game's screen, or the main one without a game. Anything on it can end up in a clip, and the microphone stays in use." };
             lengthNote.Text = $"How far back a clip goes. It also gets the 15 seconds after you press {Pretty(v.Keys.GetValueOrDefault("Clip", ""))}.";
         }
-        if (v.MicNoise > 0) lastMicNoise = v.MicNoise;
-        if (!micNoise.Dragging) micNoise.Value = lastMicNoise;
-        micNoise.Opacity = v.MicNoise > 0 ? 1 : .45;
+        micHear.IsEnabled = v.Mic is not null;
+        micHear.Content = v.MicHeard ? "Stop hearing yourself" : "Hear yourself"; micHear.Background = v.MicHeard ? Look.Pink : Look.Felt; micHear.Foreground = v.MicHeard ? Look.Room : Look.Text;
         micNoiseToggle.Content = v.MicNoise > 0 ? "Removing noise" : "Remove noise"; micNoiseToggle.Background = v.MicNoise > 0 ? Look.Text : Look.Felt; micNoiseToggle.Foreground = v.MicNoise > 0 ? Look.Room : Look.Text;
-        micNoiseNote.Text = v.MicNoiseFailed ? "The filter did not open. Reinstall Roundtable." : "Cleans your voice in clips. Discord and games still get the microphone as it is, so use their own noise filter there.";
+        micNoiseNote.Text = v.MicNoiseFailed ? "The filter did not open. Reinstall Roundtable." : v.MicHearNote != "" ? v.MicHearNote : v.MicHeard ? (v.MicMuted ? "The microphone is muted, so there is nothing to hear." : "This is how you sound in clips. Turn the noise filter on and off to compare. Use headphones, or it whistles.") : "Cleans your voice in clips, and adjusts by itself to your room. Discord and games still get the microphone as it is, so use their own noise filter there.";
         clips.Show(v, Pretty(v.Keys.GetValueOrDefault("Clip", "")));
         int s = table.Selected;
         bool muted = v.Channels[s].Muted;

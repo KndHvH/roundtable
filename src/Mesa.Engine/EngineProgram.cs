@@ -27,6 +27,7 @@ public static class EngineProgram
             ["--speakertest", var report] => () => SpeakerTest(report),
             ["--mictest", var report] => () => MicTest(report),
             ["--noisetest", var report] => () => NoiseTest.Run(report),
+            ["--heartest", var report] => () => NoiseTest.Hear(report),
             ["--selftest", var process, var path, var seconds] => () => SelfTest.Run(process, path, int.Parse(seconds)),
 #endif
             _ => null,

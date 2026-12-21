@@ -12,10 +12,11 @@ public static class ClipCleaner
     /// <param name="from">16 bit stereo at 48 kHz.</param>
     /// <param name="mono">Enough for a microphone or voice chat, and takes half the work.</param>
     /// <param name="progress">From 0 to 1.</param>
-    public static void Run(Stream from, Stream to, bool mono, Action<double> progress, CancellationToken stop)
+    /// <param name="microphone">Whether it is the voice of the user, which is cleaned as gently as while recording.</param>
+    public static void Run(Stream from, Stream to, bool mono, bool microphone, Action<double> progress, CancellationToken stop)
     {
-        using var stage = DeepFilter.Create(mono);
-        stage.SetStrength(Strength);
+        using var stage = microphone ? DeepFilter.CreateAutomatic() : DeepFilter.Create(mono);
+        if (!microphone) stage.SetStrength(Strength);
         Run(stage, from, to, progress, stop);
     }
 

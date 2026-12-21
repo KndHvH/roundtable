@@ -59,7 +59,7 @@ sealed class Host(string statePath)
         ready.Wait();
         if (desktop?.BusyKeys.Length > 0) log.Write("shortcuts in use elsewhere: " + string.Join(", ", desktop.BusyKeys));
         Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => { using var done = new ManualResetEventSlim(); queue.Add(() => { engine.Stop(); quit = true; done.Set(); }); done.Wait(4000); };
-        pipe = new(View, c => queue.Add(() => Handle(c)), () => queue.Add(() => PauseKeys(false)), log.Write);
+        pipe = new(View, c => queue.Add(() => Handle(c)), () => queue.Add(() => { PauseKeys(false); Hear(false); }), log.Write);
         pipe.Start();
         Do(() => engine.RestorePending());
         Do(recorder.CleanUnfinished);
@@ -80,6 +80,7 @@ sealed class Host(string statePath)
             if (dirty) { Do(SaveLevels); dirty = false; }
             sinceRefresh.Restart();
         }
+        Do(() => Hear(false));
         bool wasOn = engine.State.On;
         engine.Stop();
         engine.State.On = wasOn;
@@ -108,13 +109,37 @@ sealed class Host(string statePath)
     volatile bool micNoiseFailed;
     void SetMicNoise(float strength)
     {
-        strength = Math.Clamp(strength, 0, 1);
+        strength = strength > 0 ? 1 : 0;
         if (strength > 0 && recorder.MicNoise is null)
-            try { recorder.MicNoise = DeepFilter.Create(true); micNoiseFailed = false; }
+            try { recorder.MicNoise = DeepFilter.CreateAutomatic(); micNoiseFailed = false; }
             catch (Exception e) { log.Write("microphone noise filter: " + e.Message); micNoiseFailed = true; strength = 0; }
-        if (strength > 0) recorder.MicNoise!.SetStrength(strength);
-        else if (recorder.MicNoise is { } old) { recorder.MicNoise = null; old.Dispose(); }
+        if (strength == 0 && recorder.MicNoise is { } old) { recorder.MicNoise = null; old.Dispose(); }
         engine.State.MicNoise = strength;
+        hearing?.Clean(strength > 0);
+    }
+
+    // The microphone played back to the user, only while the window asks for it.
+    volatile MicMonitor? hearing;
+    volatile string hearNote = "";
+    void Hear(bool on)
+    {
+        hearNote = "";
+        var old = hearing;
+        hearing = null;
+        old?.Dispose();
+        if (!on) return;
+        if (OutputId is not { } id) { hearNote = "There is no sound output to hear it on."; return; }
+        var m = new MicMonitor(id, log.Write);
+        try { m.Start(engine.State.MicNoise > 0); }
+        catch (Exception e) { log.Write("hearing the microphone: " + e.Message); m.Dispose(); hearNote = "Could not play the microphone. Try again."; return; }
+        if (m.Lost) { m.Dispose(); hearNote = "This microphone could not be opened. Bluetooth ones are left alone, because they make the headphones sound like a phone call."; return; }
+        hearing = m;
+    }
+    void FollowHearing()
+    {
+        if (hearing is not { } h) return;
+        h.Follow();
+        if (h.Lost || h.OutputId != OutputId) Hear(true);
     }
 
     // Windows volumes are slow to set, so a drag only applies its newest value once the queue is empty.
@@ -149,7 +174,7 @@ sealed class Host(string statePath)
     {
         // Right after coming back, the sound of Windows may take a moment, as after a start.
         if (engine.SetHere(UserSession.InFront())) sinceLaunch.Restart();
-        if (engine.Away) { engine.Refresh(); Do(recorder.Idle); return; }
+        if (engine.Away) { Hear(false); engine.Refresh(); Do(recorder.Idle); return; }
         Do(() => Cable.KeepFromDefault(engine.State.OutputOrder, engine.State.MicOrder));
         // Right after Windows starts, its sound service may not be ready.
         if (!engine.IsOn && engine.State.On && sinceLaunch.Elapsed.TotalSeconds < 60) Do(engine.Start);
@@ -158,6 +183,7 @@ sealed class Host(string statePath)
         Do(() => { if (engine.IsOn && engine.State.Clips) recorder.Follow(engine.Game, engine.State.ClipsAlways); else recorder.Idle(); });
         if (engine.IsOn && before is not null && engine.Snapshot.Headphones is { } now && now.Id != before.Id) desktop?.Say("Sound on " + now.Name, Plum);
         Do(FollowMics);
+        Do(FollowHearing);
         mic = Microphone.Read(); speaker = Speaker.Read(OutputId);
     }
     MicPriority micOrder = null!;
@@ -222,7 +248,7 @@ sealed class Host(string statePath)
         var s = engine.Snapshot;
         var m = engine.Mixer;
         return new(s.Status, engine.IsOn, s.Headphones, s.Outputs, s.Programs, [.. Enum.GetValues<ChannelId>().Select(id => new ChannelView(id, m[id].Volume, m[id].Muted, m[id].Level, GainsOf(id), noise.GetValueOrDefault(id), noiseFailed.GetValueOrDefault(id)))],
-            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving, engine.State.ClipsAlways, ClipLength.Valid(engine.State.ClipSeconds)), m.Levels(), mics, engine.State.MicNoise, micNoiseFailed);
+            speaker?.Volume ?? 0, speaker?.Muted ?? false, mic.Name, mic.Muted, desktop?.BusyKeys ?? [], keysShown, keyNote, engine.State.OutputOrder, autostart, new(engine.State.Clips, recorder.Recording, clipsSaved, recorder.Saving, engine.State.ClipsAlways, ClipLength.Valid(engine.State.ClipSeconds)), m.Levels(), mics, engine.State.MicNoise, micNoiseFailed, hearing is not null, hearNote);
     }
 
     void PauseKeys(bool pause)
@@ -258,6 +284,7 @@ sealed class Host(string statePath)
             case "rate": pipe?.SetRate(c.Value); return;
             case "pausekeys": PauseKeys(c.Value > 0); return;
             case "bind": Bind(c.Target, c.Text ?? ""); return;
+            case "michear": Hear(c.Value > 0); return;
             case "resetkeys": keys = new(); desktop?.SetKeys(keys.Map); keyNote = "Default shortcuts restored."; StoreKeys([]); return;
         }
         dirty = unsettled = true;

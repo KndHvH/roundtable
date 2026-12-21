@@ -64,6 +64,7 @@ sealed class Host(string statePath)
         Do(() => engine.RestorePending());
         Do(recorder.CleanUnfinished);
         engine.Mixer.Tap = recorder;
+        OutputPlayer.Stuck += () => queue.Add(Unstick);
         engine.SetHere(UserSession.InFront()); // after an update it may start behind another user
         if (engine.State.On) Do(engine.Start);
         Do(Autostart.Repair);
@@ -174,6 +175,37 @@ sealed class Host(string statePath)
         }
         mics = new(engine.State.MicOrder, [.. connected.Select(d => d.Id)], current);
     }
+    DateTime unstuckAt = DateTime.MinValue;
+    bool unsticking;
+    /// <summary>Restarts the sound of Windows, at most once in ten minutes, then the mixer on top of it.</summary>
+    void Unstick()
+    {
+        if (unsticking || DateTime.UtcNow - unstuckAt < TimeSpan.FromMinutes(10)) return;
+        unsticking = true; unstuckAt = DateTime.UtcNow;
+#if DEBUG
+        try { File.Delete(Path.Combine(AppFolder.Path, "pretend-stuck")); } catch (IOException) { }
+#endif
+        desktop?.Say("The sound of Windows got stuck. Restarting it", Plum);
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            var outcome = SoundService.Restart(log.Write);
+            queue.Add(() =>
+            {
+                unsticking = false;
+                log.Write("sound service: " + outcome);
+                if (outcome == SoundService.Outcome.Restarted && engine.IsOn) { engine.Stop(); engine.Start(); }
+                // If the sound needs a moment longer, turning on is tried again for a minute.
+                sinceLaunch.Restart();
+                desktop?.Say(outcome switch
+                {
+                    SoundService.Outcome.Restarted => "The sound is back",
+                    SoundService.Outcome.Refused => "Without permission the sound stays stuck. Restarting the PC brings it back",
+                    _ => "The sound of Windows could not be restarted. Restarting the PC brings it back",
+                }, Plum);
+            });
+        });
+    }
+
     void Toggle() { bool was = engine.IsOn; if (was) engine.Stop(); else engine.Start(); engine.State.On = engine.IsOn || (!was && engine.Waiting); engine.Save(); desktop?.Say(engine.IsOn ? "Roundtable is on" : engine.State.On ? "Roundtable turns on when there is a sound output" : "Roundtable is off", Plum); }
 
     void SaveLevels()

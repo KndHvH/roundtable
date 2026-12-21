@@ -19,6 +19,7 @@ public static class EngineProgram
             [SignIn] => () => Autostart.Refused ? 0 : new Host(state).Run(),
             ["--quit"] => QuitSignal.Send,
             ["--cable"] => Cable.Install,
+            ["--fixsound"] => SoundService.SetUpAndRun,
             ["--guard", var pid, var path] => () => Guard.WaitThenRestore(int.Parse(pid), path),
             ["--restore"] => () => Guard.Restore(state),
 #if DEBUG

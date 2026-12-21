@@ -82,6 +82,10 @@ Filename: "{app}\{#Program}"; Parameters: "--cable"; StatusMsg: "{cm:Cable}"; Fl
 Filename: "{app}\{#Program}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\{#Program}"; Flags: nowait runasoriginaluser; Check: Relaunch
 
+[UninstallRun]
+; Set up by the app the first time the sound of Windows got stuck. Anyone signed in may delete it.
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Roundtable restarts the Windows sound"" /f"; Flags: runhidden; RunOnceId: "SoundTask"
+
 [Code]
 var
   Asked, WasThere: Boolean;

@@ -70,7 +70,7 @@ sealed class ClipSound : IWaveProvider, IDisposable
             // The first handle deletes the file when it closes, which others have to agree with.
             using (var from = new FileStream(files[c], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var to = File.Create(file))
-                Mesa.Engine.ClipCleaner.Run(from, to, c is 1 or 3, progress, stop);
+                Mesa.Engine.ClipCleaner.Run(from, to, c is 1 or 3, c == 3, progress, stop);
             var track = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
             var levels = ClipLevels.Of(track, Parts, top);
             lock (gate)
